@@ -1,17 +1,18 @@
 """
-inam/ai_assistant.py
+inam/ai_assistant.py – பதிப்பு 4.2
 Ultra-fast Gemini integration with Template Structure Analysis & Offline Fallback.
 
-மேம்பாடுகள் (3.7):
-- Gemini model chain: gemini-2.5-flash (நிலையான) → fallback
-  (gemini-3.8-flash-lite என்ற பெயர் இல்லை – google-genai 1.x-இல்
-   gemini-2.5-flash / gemini-2.5-pro / gemini-2.0-flash மட்டுமே)
-- generate_document_from_template: sample_bytes காலியாக இருந்தாலும்
-  offline fallback அழைக்கும் (app.py-இன் "மாதிரி இல்லாமல்" பயன்பாட்டிற்கு)
+முக்கிய மேம்பாடுகள்:
+- DEFAULT_MODEL = "gemini-3.8-flash" (தற்போதைய நிலையான Flash மாதிரி)
+- FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
+                     "gemini-3.5-flash", "gemini-flash-latest")
+- 404 NOT_FOUND (நிறுத்தப்பட்ட மாதிரி) → உடனடி அடுத்த மாதிரிக்கு மாற்றம்
+- 429 RESOURCE_EXHAUSTED → quota பிழை, உடனடி offline fallback
+- generate_document_from_template: sample_bytes காலியாக இருந்தாலும் offline fallback
+- format_voice_to_document: "தானியங்கி" → auto-detect
+- transcribe_tamil_audio: MIME detection + filename fallback
 - _offline_template_fallback: public __all__-இல்
-- format_voice_to_document: "தானியங்கி" → auto-detect (மேம்படுத்தப்பட்டது)
-- transcribe_tamil_audio: MIME detection + filename-ஐப் பயன்படுத்தும்
-- retrieve_mozhi_context: lexical fallback + Chroma/LaBSE (optional)
+- retrieve_mozhi_context: Chroma/LaBSE (optional) + lexical fallback
 """
 
 from __future__ import annotations
@@ -26,10 +27,29 @@ from pathlib import Path
 
 
 # ===========================================================================
-# Configuration
+# Configuration – தற்போதைய கிடைக்கக்கூடிய மாதிரிகள்
 # ===========================================================================
-DEFAULT_MODEL = "gemini-2.5-flash"
-FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
+DEFAULT_MODEL = "gemini-3.8-flash"
+
+# Fallback வரிசை: நிலையான → alias → பாரம்பரியம் (404 ஐத் தவிர்க்க)
+FALLBACK_MODELS = (
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-flash-latest",
+)
+
+# நிறுத்தப்பட்ட / 404 தரக்கூடிய மாதிரிகள் – விரைவாகத் தவிர்க்க
+_DEPRECATED_MODELS = {
+    "gemini-1.5-flash",
+    "gemini-1.5-pro",
+    "gemini-1.0-pro",
+    "gemini-pro",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+}
 
 
 def _secret(name: str, default: str = "") -> str:
@@ -49,7 +69,16 @@ def get_gemini_api_key() -> str:
 
 
 def get_ai_model() -> str:
-    return _secret("GEMINI_MODEL", DEFAULT_MODEL) or DEFAULT_MODEL
+    """
+    பயன்படுத்தப்படும் Gemini மாதிரி.
+    - சூழல்/Secrets-இல் GEMINI_MODEL அமைக்கப்பட்டிருந்தால் அதைப் பயன்படுத்து
+    - ஆனால் நிறுத்தப்பட்ட மாதிரி (gemini-1.5-flash போன்று) எனில்
+      DEFAULT_MODEL-க்கு மாற்று
+    """
+    model = _secret("GEMINI_MODEL", DEFAULT_MODEL) or DEFAULT_MODEL
+    if model in _DEPRECATED_MODELS:
+        return DEFAULT_MODEL
+    return model
 
 
 def ai_is_configured() -> bool:
@@ -162,22 +191,55 @@ def _fast_config():
         return None
 
 
+def _is_model_not_found(err_str: str) -> bool:
+    """404 / NOT_FOUND / is not found பிழையா?"""
+    return (
+        "404" in err_str
+        or "NOT_FOUND" in err_str
+        or "is not found" in err_str
+        or "not supported for generateContent" in err_str
+    )
+
+
+def _is_quota_error(err_str: str) -> bool:
+    """429 / RESOURCE_EXHAUSTED quota பிழையா?"""
+    return (
+        "429" in err_str
+        or "RESOURCE_EXHAUSTED" in err_str
+        or "quota" in err_str.lower()
+    )
+
+
 def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str:
-    """Gemini மாதிரிகளில் அதிவேக இயக்கம்; 429 வரம்பு முடிந்தால் உடனடி மாற்று."""
+    """
+    Gemini மாதிரிகளில் அதிவேக இயக்கம்.
+    - 404 NOT_FOUND (நிறுத்தப்பட்ட மாதிரி) → உடனடி அடுத்த மாதிரி
+    - 429 RESOURCE_EXHAUSTED (quota) → QUOTA_OR_BUSY RuntimeError
+    """
     primary_model = get_ai_model()
     if preferred_models:
         models_to_try = list(preferred_models)
     else:
         models_to_try = [primary_model, *FALLBACK_MODELS]
 
+    # Duplicate + deprecated வடிகட்டல்
     unique_models: list[str] = []
     for m in models_to_try:
-        if m and m not in unique_models:
+        if not m:
+            continue
+        if m in _DEPRECATED_MODELS and m != primary_model:
+            continue
+        if m not in unique_models:
             unique_models.append(m)
+
+    # primary_model deprecated ஆனால் fallback-ஐச் சேர்
+    if not unique_models:
+        unique_models = list(FALLBACK_MODELS)
 
     config = _fast_config() if fast_mode else None
     last_error: Exception | None = None
     client = _new_client()
+    quota_hit = False
 
     try:
         for model_name in unique_models:
@@ -195,16 +257,31 @@ def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str
                 except Exception as exc:
                     last_error = exc
                     err_str = str(exc)
-                    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "404" in err_str:
+
+                    # 404 NOT_FOUND → இந்த மாதிரி இல்லை → அடுத்த மாதிரி
+                    if _is_model_not_found(err_str):
                         break
+
+                    # 429 RESOURCE_EXHAUSTED → quota → உடனடி நிறுத்தம்
+                    if _is_quota_error(err_str):
+                        quota_hit = True
+                        break
+
+                    # பிற பிழை → அடுத்த attempt
                     continue
+
+            # 429 வந்தால் அடுத்த மாதிரியையும் முயற்சிக்காமல் நிறுத்து
+            if quota_hit:
+                break
     finally:
         try:
             client.close()
         except Exception:
             pass
 
-    raise RuntimeError(f"QUOTA_OR_BUSY: {last_error}")
+    if quota_hit:
+        raise RuntimeError(f"QUOTA_OR_BUSY: {last_error}")
+    raise RuntimeError(f"MODEL_NOT_FOUND: {last_error}")
 
 
 # ===========================================================================
@@ -438,7 +515,7 @@ def transcribe_tamil_audio(
     return _call_gemini(
         [prompt, audio_part],
         fast_mode=True,
-        preferred_models=("gemini-2.5-flash", "gemini-2.0-flash"),
+        preferred_models=("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"),
     )
 
 
@@ -568,8 +645,7 @@ def generate_document_from_template(
 ) -> str:
     """
     மாதிரி கோப்பு + விவரங்களிலிருந்து புதிய ஆவணம் உருவாக்கு.
-    - sample_bytes காலியாக இருந்தாலும் offline fallback அழைக்கும்
-      (app.py-இன் "மாதிரி இல்லாமல்" பயன்பாட்டிற்கு).
+    - sample_bytes காலியாக இருந்தாலும் offline fallback அழைக்கும்.
     """
     name = (filename or "").lower()
 
