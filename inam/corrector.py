@@ -1,4 +1,7 @@
+import json
 import re
+import urllib.parse
+import urllib.request
 
 # 1. தமிழ் அகராதி & மயங்கொலி / எழுத்துப் பிழைத் திருத்தத் தரவுத்தளம்
 TAMIL_LEXICON_CORRECTIONS = {
@@ -33,6 +36,10 @@ TAMIL_LEXICON_CORRECTIONS = {
     "செய்திதாள்": ("செய்தித்தாள்", "வல்லின ஒற்று 'த்' மிக வேண்டும்."),
     "புத்தகம்": ("நூல்", "தூய தமிழ் சொல் 'நூல்'."),
     "அனுமதி": ("இசைவு", "தூய தமிழ் அலுவல் சொல் 'இசைவு'."),
+    "பட்னம்": ("பட்டணம்", "தமிழ் எழுத்துக்கூட்டல் 'பட்டணம்' (அல்லது 'பட்டினம்') என அமைய வேண்டும்."),
+    "பட்டனம்": ("பட்டணம்", "டண்ணகர 'ண' வரவேண்டும் (பட்டணம்)."),
+    "வந்தன்து": ("வந்தது", "தவறான 'ன்த' மெய்ம்மயக்கம் நீங்கி 'வந்தது' என வரவேண்டும்."),
+    "வந்த்து": ("வந்தது", "தேவையற்ற ஒற்று 'த்' நீங்கி 'வந்தது' என வரவேண்டும்."),
 }
 
 # 2. பல சொல் தொடர் & கூட்டுவினை இணைப்பு விதிகள்
@@ -48,12 +55,14 @@ PHRASE_RULES = [
     ("மற்றும்", ",", "தூய தமிழ் நடையில் 'மற்றும்' என்பதற்குப் பதில் காற்புள்ளி (,) பயன்படுத்தலாம்."),
 ]
 
-# 3. உருபனியல் விகுதி விதிகள் (Morphological Suffix Rules)
+# 3. உருபனியல் & மெய்ம்மயக்க விகுதி விதிகள்
 MORPHOLOGICAL_SUFFIX_RULES = [
     (r"(\S+)களிள்\b", r"\1களில்", "உருபனியல் விதி: பன்மை விகுதி '-கள்' + ஏழாம் வேற்றுமை '-இல்' = '-களில்' ('ல்' வரவேண்டும்)."),
     (r"(\S+)த்திள்\b", r"\1த்தில்", "உருபனியல் விதி: ஏழாம் வேற்றுமை உருபு '-இல்' என்பதில் 'ல்' வரவேண்டும்."),
     (r"(\S+)ட்டிள்\b", r"\1ட்டில்", "உருபனியல் விதி: ஏழாம் வேற்றுமை உருபு '-இல்' என்பதில் 'ல்' வரவேண்டும்."),
     (r"(\S+)விற்குள்\b", r"\1வுக்குள்", "உருபனியல் விதி: உகர ஈற்றுச் சொல்லுடன் '-க்கு' உருபு புணரும்போது '-வுக்குள்' என அமையும்."),
+    (r"(\S+)ன்து\b", r"\1து", "எழுத்துக்கூட்டல் விதி: தமிழில் 'ன்த' என வராது; '-து' என அமைய வேண்டும்."),
+    (r"(\S+)ந்த்து\b", r"\1ந்தது", "எழுத்துக்கூட்டல் விதி: இரட்டை 'த்' ஒற்றுத் தவறு ('-ந்தது' என வரவேண்டும்)."),
 ]
 
 # 4. அலுவல் மொழிநடை மாற்ற விதிகள்
@@ -164,7 +173,6 @@ def apply_sandhi_rules(text: str):
         if not space.isspace() or not w1 or not w2:
             continue
 
-        # ஏற்கெனவே ஒற்று இருந்தால் தவிர்க்கவும் (இரட்டை ஒற்று தடுப்பு)
         if w1.endswith(("க்", "ச்", "த்", "ப்")):
             continue
 
@@ -192,25 +200,20 @@ def apply_sandhi_rules(text: str):
 def correct_text(text: str):
     findings = []
 
-    # படி 1: தமிழ் அகராதி & மயங்கொலி எழுத்துத் திருத்தம்
     result, lex_findings = _apply_lexicon(text)
     findings.extend(lex_findings)
 
-    # படி 2: உருபனியல் விகுதிப் பகுப்பாய்வு (-களிள் -> -களில்)
     result, morph_findings = _apply_morphology(result)
     findings.extend(morph_findings)
 
-    # படி 3: கூட்டுவினை / சொற்றொடர் இணைப்பு
     result, phrase_findings = _apply_phrases(
         result, PHRASE_RULES, "சொற்றொடர் / சொல் இணைப்பு"
     )
     findings.extend(phrase_findings)
 
-    # படி 4: சந்திப் பிழைத் திருத்தம் (வல்லினம் மிகும் இடங்கள்)
     result, sandhi_findings = apply_sandhi_rules(result)
     findings.extend(sandhi_findings)
 
-    # படி 5: இடைவெளி & நிறுத்தற்குறி சீரமைப்பு
     normalized = re.sub(r"[ \t]{2,}", " ", result)
     if normalized != result:
         findings.append(
@@ -234,6 +237,94 @@ def correct_text(text: str):
             }
         )
         result = punct_fixed
+
+    return result, findings
+
+
+def verify_word_online(word: str):
+    """
+    தமிழ் விக்சனரி மற்றும் விக்கிப்பீடியா API மூலம் ஒரு சொல்லின்
+    சரியான எழுத்துக்கூட்டலை இணையத்தில் தேடிச் சரிபார்க்கும். (API Key தேவையில்லை)
+    """
+    clean_word = word.strip(".,;:!?\"'()[]")
+    if len(clean_word) < 2:
+        return None, ""
+
+    endpoints = [
+        ("தமிழ் விக்சனரி", "https://ta.wiktionary.org/w/api.php"),
+        ("தமிழ் விக்கிப்பீடியா", "https://ta.wikipedia.org/w/api.php"),
+    ]
+
+    for source_name, base_url in endpoints:
+        params = urllib.parse.urlencode({
+            "action": "query",
+            "titles": clean_word,
+            "format": "json",
+        })
+        try:
+            req = urllib.request.Request(
+                f"{base_url}?{params}",
+                headers={"User-Agent": "InamTamilAssistant/3.7 (inamtamil.com)"},
+            )
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                pages = data.get("query", {}).get("pages", {})
+                if pages and "-1" not in pages:
+                    return clean_word, f"{source_name} தரவுத்தளத்தில் இச்சொல் உறுதிசெய்யப்பட்டது."
+
+            s_params = urllib.parse.urlencode({
+                "action": "query",
+                "list": "search",
+                "srsearch": clean_word,
+                "srinfo": "suggestion",
+                "srlimit": 1,
+                "format": "json",
+            })
+            s_req = urllib.request.Request(
+                f"{base_url}?{s_params}",
+                headers={"User-Agent": "InamTamilAssistant/3.7 (inamtamil.com)"},
+            )
+            with urllib.request.urlopen(s_req, timeout=3) as s_resp:
+                s_data = json.loads(s_resp.read().decode("utf-8"))
+                suggestion = s_data.get("query", {}).get("searchinfo", {}).get("suggestion")
+                if suggestion and suggestion != clean_word:
+                    return suggestion, f"{source_name} இணையப் பரிந்துரை."
+                results = s_data.get("query", {}).get("search", [])
+                if results:
+                    top_title = results[0].get("title", "")
+                    if top_title and top_title != clean_word and " " not in top_title:
+                        return top_title, f"{source_name} இணையத் தேடல் மூலம் கண்டறியப்பட்டது."
+        except Exception:
+            continue
+
+    return None, ""
+
+
+def correct_text_with_online_check(text: str):
+    """
+    1. முதலில் உள்ளூர் விதிமுறைத் திருத்தத்தை (correct_text) இயக்கும்.
+    2. பின்னர் உரையில் உள்ள ஒவ்வொரு தமிழ்ச் சொல்லையும் இணையத் தரவுகளுடன்
+       (தமிழ் விக்சனரி / விக்கிப்பீடியா) ஒப்பிட்டுப் பிழைகளைத் திருத்தும்.
+    """
+    result, findings = correct_text(text)
+
+    tamil_words = list(dict.fromkeys(re.findall(r"[\u0B80-\u0BFF]+", result)))
+    for word in tamil_words:
+        if len(word) <= 3:
+            continue
+        suggested, reason = verify_word_online(word)
+        if suggested and suggested != word:
+            result = re.sub(
+                rf"(?<![\u0B80-\u0BFF]){re.escape(word)}(?![\u0B80-\u0BFF])",
+                suggested,
+                result,
+            )
+            findings.append({
+                "category": "இணையத் தரவுச் சரிபார்ப்பு",
+                "original": word,
+                "suggestion": suggested,
+                "reason": reason,
+            })
 
     return result, findings
 
