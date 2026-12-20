@@ -314,3 +314,103 @@ def convert_to_official_style(text: str):
         for item in findings
     ]
     return result, notes
+
+
+# ---------------------------------------------------------
+# 6. விரிவான தமிழ் மொழி ஆய்வு (Conservative Grammar Audit)
+# ---------------------------------------------------------
+# இவை பரிந்துரைகள் மட்டுமே. சூழல் தெரியாமல் வாக்கியத்தைத் தானாக மாற்றாது.
+
+def analyze_tamil_text(text: str) -> list[dict]:
+    """Return conservative spelling/grammar/style diagnostics.
+
+    The audit intentionally avoids rewriting a sentence when grammatical
+    interpretation depends on context. Each item has category, original,
+    suggestion and reason fields for the Streamlit UI.
+    """
+    text = normalize_tamil_text(text)
+    findings: list[dict] = []
+    if not text.strip():
+        return findings
+
+    # Known orthographic corrections not already applied by correct_text.
+    _, known = _apply_lexicon(text)
+    findings.extend(known)
+
+    # Consecutive duplicate Tamil words (e.g. "மாணவர்கள் மாணவர்கள்").
+    for match in re.finditer(r"([\u0B80-\u0BFF]+)\s+\1", text):
+        word = match.group(1)
+        findings.append({
+            "category": "சொல் மீளுரைத்தல்",
+            "original": match.group(0),
+            "suggestion": word,
+            "reason": "அடுத்தடுத்து ஒரே சொல் இருமுறை வந்துள்ளது. கருத்தின் தேவைக்கேற்ப ஒன்றை நீக்கிப் பார்க்கவும்.",
+        })
+
+    # Conservative, high-confidence agreement warnings.
+    agreement_patterns = [
+        (r"அவர்\s+[^.!?\n]{0,45}?(?:வந்தான்|சென்றான்|செய்தான்|கூறினான்)",
+         "அவர் … வந்தார் / சென்றார் / செய்தார் / கூறினார்",
+         "மரியாதை ஒருமைச் சுட்டுப்பெயரான ‘அவர்’ உடன் வினைச்சொல் மரியாதை வடிவில் வருகிறதா எனச் சரிபார்க்கவும்."),
+        (r"அவர்கள்\s+[^.!?\n]{0,45}?(?:வந்தான்|சென்றான்|செய்தான்|கூறினான்)",
+         "அவர்கள் … வந்தார்கள் / சென்றார்கள் / செய்தார்கள் / கூறினார்கள்",
+         "‘அவர்கள்’ என்ற பன்மை எழுவாயுடன் வினைச்சொல் பன்மை வடிவில் வருகிறதா எனச் சரிபார்க்கவும்."),
+        (r"அவன்\s+[^.!?\n]{0,45}?(?:வந்தார்கள்|சென்றார்கள்|செய்தார்கள்|கூறினார்கள்)",
+         "அவன் … வந்தான் / சென்றான் / செய்தான் / கூறினான்",
+         "‘அவன்’ என்ற ஒருமை எழுவாயுடன் வினைச்சொல் ஒருமை வடிவில் வருகிறதா எனச் சரிபார்க்கவும்."),
+    ]
+    for pattern, suggestion, reason in agreement_patterns:
+        for match in re.finditer(pattern, text):
+            findings.append({
+                "category": "எழுவாய்–பயனிலை ஒற்றுமை (சரிபார்க்கவும்)",
+                "original": match.group(0),
+                "suggestion": suggestion,
+                "reason": reason + " இது தானியங்கி திருத்தம் அல்ல; சூழலைப் பார்த்து உறுதிப்படுத்தவும்.",
+            })
+
+    # Repeated punctuation and punctuation spacing.
+    for match in re.finditer(r"([,;:!?。])\1+", text):
+        findings.append({
+            "category": "நிறுத்தற்குறி",
+            "original": match.group(0),
+            "suggestion": match.group(1),
+            "reason": "ஒரே நிறுத்தற்குறி தொடர்ச்சியாகப் பலமுறை வந்துள்ளது; தேவைக்கேற்ப ஒன்றாகச் சீரமைக்கவும்.",
+        })
+
+    for match in re.finditer(r"[ \t]+([,.;:!?])", text):
+        findings.append({
+            "category": "நிறுத்தற்குறி இடைவெளி",
+            "original": match.group(0),
+            "suggestion": match.group(1),
+            "reason": "நிறுத்தற்குறிக்கு முன் உள்ள தேவையற்ற இடைவெளியை நீக்கலாம்.",
+        })
+
+    # Informational warning for common letter-confusion families. Do not guess
+    # a replacement without lexical/contextual evidence.
+    confusion_families = ["ண/ந/ன", "ல/ள/ழ", "ர/ற", "குறில்/நெடில்"]
+    tamil_words = re.findall(r"[\u0B80-\u0BFF]+", text)
+    try:
+        from inam.tamil_tools import TAMIL_DICTIONARY
+        known_words = set(TAMIL_DICTIONARY)
+    except Exception:
+        known_words = set()
+    for word in tamil_words:
+        if known_words and word not in known_words and len(word) >= 4:
+            suggestions = suggest_word_corrections(word, limit=2, score_cutoff=88)
+            if suggestions:
+                findings.append({
+                    "category": "அகராதி அடிப்படையிலான சொல் பரிந்துரை",
+                    "original": word,
+                    "suggestion": " / ".join(item["word"] for item in suggestions),
+                    "reason": "இந்தச் சொல் அகராதியில் நேரடியாகக் கிடைக்கவில்லை. நெருக்கமான சொற்கள் மட்டும் பரிந்துரைக்கப்படுகின்றன; பொருளைப் பார்த்து தேர்ந்தெடுக்கவும்.",
+                })
+
+    # Deduplicate identical diagnostics while preserving order.
+    unique = []
+    seen = set()
+    for item in findings:
+        key = (item["category"], item["original"], item["suggestion"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique

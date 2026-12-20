@@ -2,7 +2,7 @@ import unicodedata
 
 from inam.corrector import (
     correct_text, convert_to_official_style, normalize_tamil_text,
-    suggest_word_corrections,
+    suggest_word_corrections, analyze_tamil_text,
 )
 from inam.tamil_tools import normalize_tamil_unicode, tokenize_tamil, lookup_dictionary
 
@@ -54,3 +54,20 @@ def test_fuzzy_suggestions_are_ranked_and_not_applied_automatically():
 def test_dictionary_lookup_for_new_office_term():
     result = lookup_dictionary("ஒருங்கிணைப்பு")
     assert result["english"] == "Coordination"
+
+
+def test_grammar_audit_flags_duplicate_words():
+    findings = analyze_tamil_text("மாணவர்கள் மாணவர்கள் வந்தனர்.")
+    assert any(item["category"] == "சொல் மீளுரைத்தல்" for item in findings)
+
+
+def test_grammar_audit_flags_honorific_agreement_for_review():
+    findings = analyze_tamil_text("அவர் நேற்று வந்தான்.")
+    assert any("எழுவாய்–பயனிலை" in item["category"] for item in findings)
+
+
+def test_grammar_audit_does_not_rewrite_source():
+    text = "அவர் நேற்று வந்தான்."
+    findings = analyze_tamil_text(text)
+    assert isinstance(findings, list)
+    assert text == "அவர் நேற்று வந்தான்."

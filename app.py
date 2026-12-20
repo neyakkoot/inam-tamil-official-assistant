@@ -5,7 +5,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from io import BytesIO
 
-from inam.corrector import correct_text, convert_to_official_style
+from inam.corrector import correct_text, convert_to_official_style, analyze_tamil_text
 from inam.ai_assistant import (
     improve_with_ai_detailed,
     ai_is_configured,
@@ -203,7 +203,7 @@ if "voice_formatted_doc" not in st.session_state:
 
 
 def _clear_text_results():
-    for k in ("source", "corrected", "findings", "official", "style_notes"):
+    for k in ("source", "corrected", "findings", "official", "style_notes", "grammar_audit"):
         st.session_state.pop(k, None)
 
 
@@ -811,13 +811,14 @@ with tab_text:
         key="source_input",
         on_change=_clear_text_results,
     )
-    c1, c2, c3, c4, c5 = st.columns([1, 1, 1, 1.1, 0.6])
+    c1, c2, c3, c4, c5, c6 = st.columns([1, 1, 1, 1.1, 1.15, 0.55])
     basic_clicked = c1.button("எழுத்து / சொல் திருத்தம்", type="primary", use_container_width=True)
     sandhi_clicked = c2.button("சந்திப்பிழை திருத்தம்", use_container_width=True)
     official_clicked = c3.button("அலுவல் மொழிநடை", use_container_width=True)
     ai_clicked = c4.button("கலப்பின AI திருத்தம்", disabled=not ai_is_configured(), use_container_width=True)
+    audit_clicked = c5.button("முழுத் தமிழ் ஆய்வு", use_container_width=True)
 
-    if c5.button("அழி", use_container_width=True):
+    if c6.button("அழி", use_container_width=True):
         _clear_text_results()
         st.session_state["source_input"] = ""
         st.rerun()
@@ -886,6 +887,24 @@ with tab_text:
         else:
             st.warning("முதலில் மாற்ற வேண்டிய உரையை உள்ளிடவும்.")
 
+
+    if audit_clicked:
+        _clear_text_results()
+        if source.strip():
+            audit_items = analyze_tamil_text(source)
+            rule_corrected, rule_findings = correct_text(source)
+            st.session_state["run_id"] += 1
+            st.session_state.update(
+                source=source,
+                corrected=rule_corrected,
+                findings=rule_findings,
+                official=None,
+                style_notes=[],
+                grammar_audit=audit_items,
+            )
+        else:
+            st.warning("முதலில் ஆய்வு செய்ய வேண்டிய தமிழ் உரையை உள்ளிடவும்.")
+
     if ai_clicked:
         _clear_text_results()
         if not source.strip():
@@ -942,6 +961,17 @@ with tab_text:
                 "inam-corrected-tamil.txt",
                 "text/plain; charset=utf-8",
             )
+
+        audit_items = st.session_state.get("grammar_audit", [])
+        if audit_items:
+            st.subheader("விரிவான தமிழ் மொழி ஆய்வு")
+            st.caption("சூழல் சார்ந்த இலக்கணக் குறிப்புகள் பரிந்துரைகளாக மட்டுமே காட்டப்படும்; அவை தானாக மாற்றப்படாது.")
+            for i, item in enumerate(audit_items, 1):
+                with st.expander(f"{i}. {item['category']} – {item['original']}", expanded=(i <= 3)):
+                    st.write("**பரிந்துரை:** " + item["suggestion"])
+                    st.caption(item["reason"])
+        elif "grammar_audit" in st.session_state:
+            st.success("குறிப்பிட்ட ஆய்வில் கூடுதல் எச்சரிக்கைகள் எதுவும் கிடைக்கவில்லை.")
 
         st.subheader("கண்டறியப்பட்ட மாற்றங்கள் / பரிந்துரைகள்")
         findings_list = st.session_state.get("findings", [])
