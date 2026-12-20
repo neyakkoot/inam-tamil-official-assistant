@@ -64,7 +64,7 @@ MAX_UPLOAD_MB = 10
 # =========================================================
 st.html("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
 
 :root {
     --inam-green: #174b3a;
@@ -75,50 +75,92 @@ st.html("""
     --inam-paper: #f6f8f5;
     --inam-line: #dce6df;
 }
-html, body, [class*="css"], button, input, textarea {
-    font-family: "Marutham", "Noto Sans Tamil", "Latha", sans-serif;
+
+/* Tamil glyph safety: avoid negative letter-spacing and clipped line boxes. */
+html, body, [class*="css"], button, input, textarea,
+[data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"] {
+    font-family: "Noto Sans Tamil", "Latha", "Marutham", sans-serif !important;
+    letter-spacing: normal !important;
+    font-kerning: normal;
+}
+body, .stApp {
+    color: var(--inam-ink);
+    line-height: 1.8;
 }
 .stApp {
     background: linear-gradient(180deg, #f4f7f3 0%, #fbfcfa 42%, #f5f7f4 100%);
-    color: var(--inam-ink);
 }
 .block-container {
     max-width: 1320px;
-    padding-top: 1.35rem;
-    padding-bottom: 3rem;
+    padding-top: 1.8rem;
+    padding-bottom: 3.2rem;
 }
-.block-container h1, .block-container h2, .block-container h3 {
+.block-container h1, .block-container h2, .block-container h3,
+.block-container h4 {
     color: var(--inam-green);
-    letter-spacing: -0.25px;
+    letter-spacing: normal !important;
+    line-height: 1.7 !important;
+    padding-top: .08em;
+    padding-bottom: .08em;
+    overflow: visible;
+    font-weight: 700;
 }
-.block-container h1 { font-weight: 800; line-height: 1.35; }
-.block-container h2, .block-container h3 { font-weight: 750; }
-.block-container p, .block-container li { line-height: 1.75; }
-.block-container [data-testid="stCaptionContainer"] { color: var(--inam-muted); }
+.block-container h1 { font-size: clamp(1.65rem, 2.4vw, 2.35rem); }
+.block-container h2 { font-size: clamp(1.35rem, 2vw, 1.8rem); }
+.block-container h3 { font-size: 1.2rem; }
+.block-container p, .block-container li,
+.block-container label, .block-container [data-testid="stMarkdownContainer"] {
+    line-height: 1.9 !important;
+}
+.block-container [data-testid="stCaptionContainer"] {
+    color: var(--inam-muted);
+    line-height: 1.75 !important;
+}
+/* Header stamp: preserve the complete image without cropping. */
+.stImage img, [data-testid="stImage"] img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    max-height: 150px;
+    height: auto;
+    object-fit: contain;
+    object-position: center;
+}
+
+/* Alerts and information panels */
 div[data-testid="stAlert"] {
     border: 1px solid #d7e6dc;
     border-left: 5px solid var(--inam-green-2);
     border-radius: 15px;
     background: #edf5ef;
     box-shadow: 0 5px 18px rgba(23, 75, 58, .045);
-    padding: .9rem 1.1rem;
+    padding: 1rem 1.15rem;
 }
+div[data-testid="stAlert"] p { line-height: 1.9 !important; }
+
+/* Tabs */
 div[data-testid="stTabs"] [data-baseweb="tab-list"] {
     gap: 7px;
-    padding: 7px;
+    padding: 8px;
     border: 1px solid var(--inam-line);
     border-radius: 15px;
-    background: rgba(255,255,255,.88);
+    background: rgba(255,255,255,.92);
     box-shadow: 0 5px 18px rgba(25, 55, 40, .045);
     flex-wrap: wrap;
+    height: auto;
+    overflow: visible;
 }
 div[data-testid="stTabs"] button[role="tab"] {
-    min-height: 43px;
-    padding: 8px 15px;
+    min-height: 48px;
+    height: auto;
+    padding: 9px 16px;
     border-radius: 10px;
     color: #43564b;
-    font-weight: 650;
-    transition: all .18s ease;
+    font-weight: 600;
+    line-height: 1.65 !important;
+    white-space: normal;
+    overflow: visible;
+    transition: background .18s ease, color .18s ease, box-shadow .18s ease;
 }
 div[data-testid="stTabs"] button[role="tab"]:hover {
     background: #edf4ef;
@@ -130,12 +172,18 @@ div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
     box-shadow: 0 3px 9px rgba(23,75,58,.18);
 }
 div[data-testid="stTabs"] [data-baseweb="tab-highlight"] { background: var(--inam-gold); }
+
+/* Buttons */
 .stButton > button, .stDownloadButton > button {
-    border-radius: 10px;
-    min-height: 42px;
+    min-height: 46px;
+    height: auto;
+    padding: 9px 14px;
+    border-radius: 11px;
     border: 1px solid #cbdacf;
-    font-weight: 650;
-    transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
+    font-weight: 600;
+    line-height: 1.65 !important;
+    white-space: normal;
+    transition: box-shadow .16s ease, background .16s ease;
 }
 .stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
     color: #fff;
@@ -145,25 +193,37 @@ div[data-testid="stTabs"] [data-baseweb="tab-highlight"] { background: var(--ina
 .stButton > button:hover, .stDownloadButton > button:hover {
     border-color: var(--inam-green-2);
     box-shadow: 0 5px 13px rgba(23,75,58,.12);
-    transform: translateY(-1px);
 }
+
+/* Inputs: larger line-height prevents Tamil vowel signs from being clipped. */
 input, textarea, [data-baseweb="select"] > div { border-radius: 10px !important; }
 div[data-testid="stTextInput"] input,
 div[data-testid="stTextArea"] textarea,
 div[data-testid="stNumberInput"] input {
     border: 1px solid #cfdcd2;
     background: #fff;
+    line-height: 1.9 !important;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    letter-spacing: normal !important;
+}
+div[data-testid="stTextArea"] textarea {
+    min-height: 120px;
+    overflow-y: auto;
+    white-space: pre-wrap;
 }
 div[data-testid="stTextInput"] input:focus,
 div[data-testid="stTextArea"] textarea:focus {
     border-color: var(--inam-green-2);
     box-shadow: 0 0 0 2px rgba(33,99,76,.10);
 }
+
+/* Upload, expanders and bordered containers */
 div[data-testid="stFileUploader"] section {
     border: 1.5px dashed #a9c1b0;
     border-radius: 14px;
     background: #fbfdfb;
-    padding: 14px;
+    padding: 16px;
 }
 div[data-testid="stFileUploader"] section:hover {
     border-color: var(--inam-green-2);
@@ -172,13 +232,13 @@ div[data-testid="stFileUploader"] section:hover {
 details, div[data-testid="stExpander"] {
     border: 1px solid var(--inam-line) !important;
     border-radius: 13px !important;
-    background: rgba(255,255,255,.9);
-    overflow: hidden;
+    background: rgba(255,255,255,.92);
+    overflow: visible;
 }
 div[data-testid="stVerticalBlockBorderWrapper"] {
     border-color: var(--inam-line) !important;
     border-radius: 15px !important;
-    background: rgba(255,255,255,.78);
+    background: rgba(255,255,255,.82);
 }
 section[data-testid="stSidebar"] {
     background: linear-gradient(180deg, #edf4ef 0%, #f7f9f6 100%);
@@ -188,13 +248,18 @@ section[data-testid="stSidebar"] h2,
 section[data-testid="stSidebar"] h3 { color: var(--inam-green); }
 section[data-testid="stSidebar"] div[data-testid="stAlert"] { border-radius: 11px; }
 div[data-testid="stDataFrame"], table { border-radius: 12px; overflow: hidden; }
-hr { border-color: #dce6df; margin: 1.35rem 0; }
+hr { border-color: #dce6df; margin: 1.5rem 0; }
 small, .stCaption { color: var(--inam-muted); }
+
 @media (max-width: 760px) {
-    .block-container { padding: .8rem .85rem 2rem; }
-    .block-container h1 { font-size: 1.65rem; }
+    .block-container { padding: 1rem .85rem 2rem; }
+    .block-container h1 { font-size: 1.55rem; line-height: 1.7 !important; }
     div[data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 4px; }
-    div[data-testid="stTabs"] button[role="tab"] { padding: 7px 10px; font-size: .88rem; }
+    div[data-testid="stTabs"] button[role="tab"] {
+        padding: 8px 10px;
+        font-size: .88rem;
+        min-height: 44px;
+    }
 }
 </style>
 """)
