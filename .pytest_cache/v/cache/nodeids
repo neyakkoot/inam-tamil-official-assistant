@@ -1,0 +1,10 @@
+[
+  "tests/test_corrector.py::test_dictionary_lookup_for_new_office_term",
+  "tests/test_corrector.py::test_fuzzy_suggestions_are_ranked_and_not_applied_automatically",
+  "tests/test_corrector.py::test_known_spelling_correction",
+  "tests/test_corrector.py::test_official_style_conversion",
+  "tests/test_corrector.py::test_phrase_correction",
+  "tests/test_corrector.py::test_tokenizer_returns_tokens",
+  "tests/test_corrector.py::test_unicode_nfc_normalization",
+  "tests/test_corrector.py::test_unknown_text_is_preserved"
+]
