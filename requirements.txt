@@ -1,5 +1,5 @@
 # Core application
-streamlit>=1.40,<2.0
+streamlit>=1.46,<2.0
 python-docx>=1.1,<2.0
 google-genai>=1.0,<2.0
 
@@ -8,12 +8,12 @@ indic-nlp-library>=0.92
 rapidfuzz>=3.9
 ai4bharat-transliteration>=1.1
 
-# Optional AI / retrieval stack
-transformers>=4.44,<5.0
-accelerate>=0.34
-sentence-transformers>=3.0
-chromadb>=0.5
-
 # Testing
 pytest>=8.0
 hypothesis>=6.100
+
+# Optional AI / retrieval stack – install separately:
+#   pip install -r requirements-ai.txt
+# These are heavy (transformers, torch, chromadb) and may exceed
+# Streamlit Community Cloud's 1GB RAM limit. Keep them out of the
+# default install so the app boots fast and works offline.
