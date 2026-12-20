@@ -2,11 +2,21 @@
 streamlit>=1.46,<2.0
 python-docx>=1.1,<2.0
 google-genai>=1.0,<2.0
+pypdf>=4.0
 
 # Tamil NLP and spelling suggestions
 indic-nlp-library>=0.92
 rapidfuzz>=3.9
 ai4bharat-transliteration>=1.1
+
+# Sandhi error correction (12 Vallinam addition + 8 deletion rules)
+tamilsandhi-toolkit>=0.1.0
+
+# Context-sensitive Mayangoli correction (mT5 model, optional – heavy)
+# Uncomment if you have ≥2GB RAM and want neural Mayangoli correction:
+# transformers>=4.44,<5.0
+# torch>=2.0
+# sentencepiece>=0.2
 
 # Testing
 pytest>=8.0
@@ -14,6 +24,3 @@ hypothesis>=6.100
 
 # Optional AI / retrieval stack – install separately:
 #   pip install -r requirements-ai.txt
-# These are heavy (transformers, torch, chromadb) and may exceed
-# Streamlit Community Cloud's 1GB RAM limit. Keep them out of the
-# default install so the app boots fast and works offline.
