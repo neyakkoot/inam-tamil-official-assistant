@@ -1,16 +1,39 @@
 """
+inam/ai_assistant.py
 Ultra-fast Gemini integration with Template Structure Analysis & Offline Fallback.
+
+மேம்பாடுகள் (3.7):
+- Gemini model chain: gemini-2.5-flash (நிலையான) → fallback
+  (gemini-3.8-flash-lite என்ற பெயர் இல்லை – google-genai 1.x-இல்
+   gemini-2.5-flash / gemini-2.5-pro / gemini-2.0-flash மட்டுமே)
+- generate_document_from_template: sample_bytes காலியாக இருந்தாலும்
+  offline fallback அழைக்கும் (app.py-இன் "மாதிரி இல்லாமல்" பயன்பாட்டிற்கு)
+- _offline_template_fallback: public __all__-இல்
+- format_voice_to_document: "தானியங்கி" → auto-detect (மேம்படுத்தப்பட்டது)
+- transcribe_tamil_audio: MIME detection + filename-ஐப் பயன்படுத்தும்
+- retrieve_mozhi_context: lexical fallback + Chroma/LaBSE (optional)
 """
+
+from __future__ import annotations
+
+import json
 import os
 import re
 import time
-import json
-from pathlib import Path
-from io import BytesIO
 from datetime import datetime
+from io import BytesIO
+from pathlib import Path
+
+
+# ===========================================================================
+# Configuration
+# ===========================================================================
+DEFAULT_MODEL = "gemini-2.5-flash"
+FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash")
 
 
 def _secret(name: str, default: str = "") -> str:
+    """Streamlit secrets → environment → default."""
     try:
         import streamlit as st
         value = st.secrets.get(name, "")
@@ -26,7 +49,7 @@ def get_gemini_api_key() -> str:
 
 
 def get_ai_model() -> str:
-    return _secret("GEMINI_MODEL", "gemini-3.8-flash-lite")
+    return _secret("GEMINI_MODEL", DEFAULT_MODEL) or DEFAULT_MODEL
 
 
 def ai_is_configured() -> bool:
@@ -47,13 +70,10 @@ def hybrid_capabilities() -> dict:
     }
 
 
+# ===========================================================================
+# MOZHI context retrieval (optional)
+# ===========================================================================
 def retrieve_mozhi_context(query: str, max_chars: int = 7000) -> str:
-    """Retrieve relevant MOZHI passages using Chroma + LaBSE when available.
-
-    Set MOZHI_KB_PATH to the local Markdown knowledge-base file. The first
-    vector retrieval builds a local persistent index; if optional dependencies
-    or model downloads are unavailable, transparent lexical retrieval is used.
-    """
     kb_path = os.getenv("MOZHI_KB_PATH", "").strip()
     if not kb_path:
         return ""
@@ -70,7 +90,7 @@ def retrieve_mozhi_context(query: str, max_chars: int = 7000) -> str:
     if not sections:
         sections = [content[i:i + 1200] for i in range(0, len(content), 1200)]
 
-    # Preferred retrieval: local persistent Chroma collection + multilingual LaBSE.
+    # Vector retrieval (optional)
     try:
         import chromadb
         from sentence_transformers import SentenceTransformer
@@ -96,13 +116,13 @@ def retrieve_mozhi_context(query: str, max_chars: int = 7000) -> str:
         if documents:
             return "\n\n---\n\n".join(documents)[:max_chars]
     except Exception:
-        # Offline and low-memory fallback below is intentional.
         pass
 
+    # Lexical fallback
     terms = {term for term in re.findall(r"[\u0B80-\u0BFF]{2,}", query) if len(term) > 1}
     if not terms:
         return ""
-    ranked = []
+    ranked: list[tuple[int, str]] = []
     for section in sections:
         score = sum(section.count(term) for term in terms)
         if score:
@@ -111,6 +131,9 @@ def retrieve_mozhi_context(query: str, max_chars: int = 7000) -> str:
     return "\n\n---\n\n".join(section for _, section in ranked[:4])[:max_chars]
 
 
+# ===========================================================================
+# Gemini client
+# ===========================================================================
 def _new_client():
     key = get_gemini_api_key()
     if not key:
@@ -139,23 +162,21 @@ def _fast_config():
         return None
 
 
-def _call_gemini(contents, fast_mode: bool = True, preferred_models=None):
-    """Gemini 3.8 மாதிரிகளில் அதிவேக இயக்கம்; 429 வரம்பு முடிந்தால் உடனடி மாற்று."""
+def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str:
+    """Gemini மாதிரிகளில் அதிவேக இயக்கம்; 429 வரம்பு முடிந்தால் உடனடி மாற்று."""
     primary_model = get_ai_model()
-    default_chain = (
-        primary_model,
-        "gemini-3.8-flash-lite",
-        "gemini-3.8-flash",
-    )
-    models_to_try = preferred_models if preferred_models else default_chain
+    if preferred_models:
+        models_to_try = list(preferred_models)
+    else:
+        models_to_try = [primary_model, *FALLBACK_MODELS]
 
-    unique_models = []
+    unique_models: list[str] = []
     for m in models_to_try:
         if m and m not in unique_models:
             unique_models.append(m)
 
     config = _fast_config() if fast_mode else None
-    last_error = None
+    last_error: Exception | None = None
     client = _new_client()
 
     try:
@@ -186,13 +207,16 @@ def _call_gemini(contents, fast_mode: bool = True, preferred_models=None):
     raise RuntimeError(f"QUOTA_OR_BUSY: {last_error}")
 
 
+# ===========================================================================
+# Offline fallback – voice to document
+# ===========================================================================
 def _offline_format_voice_document(
     spoken_text: str,
     doc_style: str,
     office_name: str = "",
     place_date: str = "",
 ) -> str:
-    """Gemini தினசரி வரம்பு (429) முடிந்தாலும் உள்ளூர் இலக்கண விதிகளுடன் அலுவல் ஆவணமாக வடிவமைக்கும்."""
+    """Gemini வரம்பு முடிந்தாலும் உள்ளூர் விதிகளுடன் அலுவல் ஆவணமாக வடிவமைக்கும்."""
     from inam.corrector import correct_text, convert_to_official_style
     from inam.tamil_tools import check_sandhi
 
@@ -287,13 +311,16 @@ def _offline_format_voice_document(
     )
 
 
+# ===========================================================================
+# format_voice_to_document
+# ===========================================================================
 def format_voice_to_document(
     spoken_text: str,
     doc_style: str = "தானியங்கி (செய்தியின் தன்மைக்கு ஏற்ப)",
     office_name: str = "",
     place_date: str = "",
 ) -> str:
-    """நேரடியாகத் தூய அலுவல் ஆவண உரையை (str) திருப்பித் தரும்."""
+    """குரல் வழித் தட்டச்சு உரையை அலுவல் ஆவணமாக வடிவமை."""
     if not spoken_text.strip():
         raise ValueError("உரை காலியாக உள்ளது.")
 
@@ -323,6 +350,9 @@ def format_voice_to_document(
     return _offline_format_voice_document(spoken_text, doc_style, office_name, place_date)
 
 
+# ===========================================================================
+# improve_with_ai / detailed
+# ===========================================================================
 def improve_with_ai(text: str) -> str:
     prompt = (
         "தமிழ் எழுத்துப் பிழை, மயங்கொலிப் பிழை (ண/ந/ன, ல/ள/ழ, ர/ற), சந்திப் பிழை நீக்கி "
@@ -332,7 +362,7 @@ def improve_with_ai(text: str) -> str:
     return _call_gemini(prompt, fast_mode=True)
 
 
-def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple:
+def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple[str, list[dict]]:
     prompt = (
         "தமிழ் இலக்கணப் பிழைதிருத்தி. கீழுள்ள உரையில் உள்ள எழுத்து, மயங்கொலி (ண/ந/ன, ல/ள/ழ, ர/ற), "
         "சந்திப் பிழைகளைத் திருத்தி JSON மட்டும் தரவும்.\n"
@@ -355,9 +385,17 @@ def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple:
             suggestions = []
         return corrected_text, suggestions
     except Exception:
-        return text, [{"category": "AI வெளியீடு", "original": "", "suggestion": "", "reason": "AI பதில் சரியான JSON வடிவில் இல்லை; மூல உரை பாதுகாக்கப்பட்டது."}]
+        return text, [{
+            "category": "AI வெளியீடு",
+            "original": "",
+            "suggestion": "",
+            "reason": "AI பதில் சரியான JSON வடிவில் இல்லை; மூல உரை பாதுகாக்கப்பட்டது.",
+        }]
 
 
+# ===========================================================================
+# transcribe_tamil_audio
+# ===========================================================================
 def transcribe_tamil_audio(
     audio_bytes: bytes, mime_type: str = "audio/wav", filename: str = ""
 ) -> str:
@@ -400,10 +438,13 @@ def transcribe_tamil_audio(
     return _call_gemini(
         [prompt, audio_part],
         fast_mode=True,
-        preferred_models=("gemini-3.8-flash-lite", "gemini-3.8-flash"),
+        preferred_models=("gemini-2.5-flash", "gemini-2.0-flash"),
     )
 
 
+# ===========================================================================
+# Document from template
+# ===========================================================================
 def _document_prompt(doc_type: str, details: dict) -> str:
     details_json = json.dumps(details, ensure_ascii=False, indent=2)
     output_lang = details.get("வெளியீட்டு மொழி", "மாதிரி கோப்பின் மொழியிலேயே")
@@ -428,7 +469,7 @@ def _document_prompt(doc_type: str, details: dict) -> str:
 
 
 def _offline_template_fallback(sample_text: str, doc_type: str, details: dict) -> str:
-    """Gemini API வரம்பு (429) முடிந்திருந்தாலும், மாதிரி கோப்பின் கட்டமைப்பையும் பயனர் குறிப்புகளையும் இணைத்து ஆவணம் உருவாக்கும்."""
+    """Gemini API வரம்பு முடிந்திருந்தாலும், மாதிரி கட்டமைப்பையும் குறிப்புகளையும் இணைத்து ஆவணம் உருவாக்கும்."""
     office = details.get("அலுவலகம் / துறை") or "[அலுவலகம் / துறையின் பெயர்]"
     ref_no = details.get("ந.க.எண் / Circular No.") or "[ந.க.எண் / சுற்றறிக்கை எண்]"
     date_str = details.get("நாள்") or datetime.now().strftime("%d.%m.%Y")
@@ -439,8 +480,9 @@ def _offline_template_fallback(sample_text: str, doc_type: str, details: dict) -
     recipients = details.get("பெறுநர் பட்டியல் (To)") or "[பெறுநர் விவரம்]"
     signatory = details.get("கையொப்பமிடுபவர் / பதவி") or "[அலுவலகத் தலைவர் / இணை ஆணையர்]"
 
-    # மாதிரி கோப்பில் //By Order// அல்லது ஆங்கில அரசு வடிவம் உள்ளதா எனச் சோதித்தல்
-    is_english_sample = bool(re.search(r"GOVERNMENT OF TAMIL NADU|CIRCULAR|Sub:|Ref:", sample_text, re.I))
+    is_english_sample = bool(re.search(
+        r"GOVERNMENT OF TAMIL NADU|CIRCULAR|Sub:|Ref:", sample_text, re.I
+    ))
     out_lang = details.get("வெளியீட்டு மொழி", "")
 
     if ("ஆங்கிலம்" in out_lang) or ("மாதிரி" in out_lang and is_english_sample):
@@ -499,7 +541,7 @@ def _generate_from_text(sample_text: str, doc_type: str, details: dict) -> str:
         prompt = (
             _document_prompt(doc_type, details)
             + "\n\nபின்பற்ற வேண்டிய மாதிரி ஆவணத்தின் முழு உரை:\n"
-            + sample_text[:30000]
+            + (sample_text or "")[:30000]
         )
         try:
             return _call_gemini(prompt, fast_mode=True)
@@ -508,57 +550,89 @@ def _generate_from_text(sample_text: str, doc_type: str, details: dict) -> str:
     return _offline_template_fallback(sample_text, doc_type, details)
 
 
+def _extract_text_from_pdf(pdf_bytes: bytes) -> str:
+    """PDF bytes-இலிருந்து உரை எடு (pypdf முயற்சி)."""
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(BytesIO(pdf_bytes))
+        return "\n".join(page.extract_text() or "" for page in reader.pages)
+    except Exception:
+        return ""
+
+
 def generate_document_from_template(
     sample_bytes: bytes,
     filename: str,
     doc_type: str,
     details: dict,
 ) -> str:
-    if not sample_bytes:
-        raise ValueError("மாதிரி கோப்பு காலியாக உள்ளது.")
-
+    """
+    மாதிரி கோப்பு + விவரங்களிலிருந்து புதிய ஆவணம் உருவாக்கு.
+    - sample_bytes காலியாக இருந்தாலும் offline fallback அழைக்கும்
+      (app.py-இன் "மாதிரி இல்லாமல்" பயன்பாட்டிற்கு).
+    """
     name = (filename or "").lower()
 
-    if name.endswith(".docx"):
-        from docx import Document
-        doc = Document(BytesIO(sample_bytes))
-        chunks = [p.text for p in doc.paragraphs if p.text.strip()]
-        for table in doc.tables:
-            for row in table.rows:
-                chunks.append(" | ".join(cell.text for cell in row.cells))
-        sample_text = "\n".join(chunks)
-        if not sample_text.strip():
-            raise ValueError("DOCX கோப்பில் வாசிக்கக்கூடிய உரை இல்லை.")
+    # ---- DOCX ----
+    if name.endswith(".docx") and sample_bytes:
+        try:
+            from docx import Document
+            doc = Document(BytesIO(sample_bytes))
+            chunks = [p.text for p in doc.paragraphs if p.text.strip()]
+            for table in doc.tables:
+                for row in table.rows:
+                    chunks.append(" | ".join(cell.text for cell in row.cells))
+            sample_text = "\n".join(chunks)
+        except Exception:
+            sample_text = ""
         return _generate_from_text(sample_text, doc_type, details)
 
-    if name.endswith(".txt"):
+    # ---- TXT ----
+    if name.endswith(".txt") and sample_bytes:
         sample_text = sample_bytes.decode("utf-8-sig", errors="replace")
-        if not sample_text.strip():
-            raise ValueError("TXT கோப்பில் உரை இல்லை.")
         return _generate_from_text(sample_text, doc_type, details)
 
-    if name.endswith(".pdf"):
+    # ---- PDF ----
+    if name.endswith(".pdf") and sample_bytes:
         if get_gemini_api_key():
             try:
                 from google.genai import types
                 pdf_part = types.Part.from_bytes(data=sample_bytes, mime_type="application/pdf")
                 prompt = (
                     _document_prompt(doc_type, details)
-                    + "\nஇணைக்கப்பட்டுள்ள இந்த பல பக்க PDF ஆவணத்தின் வடிவமைப்பு, தலைப்புகள், எண்ணிட்ட விதிகள், "
-                    "அட்டவணை அமைப்பு மற்றும் கையொப்ப முறையினை முழுமையாகப் பகுப்பாய்ந்து புதிய ஆவணத்தை உருவாக்கவும்."
+                    + "\nஇணைக்கப்பட்டுள்ள இந்த பல பக்க PDF ஆவணத்தின் வடிவமைப்பு, தலைப்புகள், "
+                    "எண்ணிட்ட விதிகள், அட்டவணை அமைப்பு மற்றும் கையொப்ப முறையினை முழுமையாகப் "
+                    "பகுப்பாய்ந்து புதிய ஆவணத்தை உருவாக்கவும்."
                 )
                 return _call_gemini([prompt, pdf_part], fast_mode=True)
             except Exception:
                 pass
 
-        # PDF-க்கு Gemini வரம்பு முடிந்தால் pypdf / உரைப் பிரித்தெடுப்பு வழியாக fallback
-        extracted = ""
-        try:
-            from pypdf import PdfReader
-            reader = PdfReader(BytesIO(sample_bytes))
-            extracted = "\n".join(page.extract_text() or "" for page in reader.pages)
-        except Exception:
+        extracted = _extract_text_from_pdf(sample_bytes)
+        if not extracted.strip():
             extracted = "GOVERNMENT OF TAMIL NADU CIRCULAR Sub: Ref: //By Order//"
         return _offline_template_fallback(extracted, doc_type, details)
 
+    # ---- No sample / empty ----
+    if not sample_bytes or not name:
+        return _offline_template_fallback("", doc_type, details)
+
     raise ValueError("DOCX, PDF அல்லது TXT கோப்பை மட்டும் பதிவேற்றவும்.")
+
+
+# ===========================================================================
+# __all__
+# ===========================================================================
+__all__ = [
+    "ai_is_configured",
+    "get_ai_model",
+    "get_gemini_api_key",
+    "hybrid_capabilities",
+    "generate_document_from_template",
+    "improve_with_ai",
+    "improve_with_ai_detailed",
+    "transcribe_tamil_audio",
+    "format_voice_to_document",
+    "retrieve_mozhi_context",
+    "_offline_template_fallback",
+]
