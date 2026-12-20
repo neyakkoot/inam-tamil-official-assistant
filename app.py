@@ -203,7 +203,7 @@ if "voice_formatted_doc" not in st.session_state:
 
 
 def _clear_text_results():
-    for k in ("source", "corrected", "findings", "official", "style_notes", "grammar_audit"):
+    for k in ("source", "corrected", "findings", "official", "style_notes", "grammar_audit", "accepted_text", "accepted_run_id"):
         st.session_state.pop(k, None)
 
 
@@ -913,7 +913,7 @@ with tab_text:
             rule_corrected, rule_findings = correct_text(source)
             rule_corrected, _ = check_sandhi(rule_corrected)
             try:
-                with st.spinner("உருபனியல் ஆய்வு & Gemini AI பரிந்துரை உருவாக்கப்படுகிறது..."):
+                with st.spinner("Gemini AI விரைவு ஆய்வு நடைபெறுகிறது... (காலவரம்பு: 12 விநாடிகள்)"):
                     improved, ai_suggestions = improve_with_ai_detailed(rule_corrected, rule_findings)
                 seen_originals = {r.get("original") for r in rule_findings}
                 combined_findings = rule_findings + [
@@ -948,19 +948,46 @@ with tab_text:
     if "corrected" in st.session_state:
         rid = st.session_state["run_id"]
         st.divider()
+        st.info("கீழே காட்டப்படும் உரை திருத்தப் பரிந்துரை மட்டுமே. நீங்கள் ஏற்றுக்கொள்ளும் வரை அசல் உரை மாற்றப்படாது.")
         col_a, col_b = st.columns(2)
         with col_a:
-            st.subheader("1. அசல் உரை")
+            st.subheader("1. அசல் உரை – மாற்றமில்லாமல்")
             st.text_area("அசல் உரை", value=st.session_state["source"], height=160, disabled=True, key=f"orig_{rid}")
         with col_b:
-            st.subheader("2. திருத்தப்பட்ட உரை")
-            corrected_edit = st.text_area("திருத்தப்பட்ட உரை", value=st.session_state["corrected"], height=160, key=f"corr_{rid}")
-            st.download_button(
-                "திருத்தப்பட்ட உரை – TXT",
-                make_txt(corrected_edit),
-                "inam-corrected-tamil.txt",
-                "text/plain; charset=utf-8",
+            st.subheader("2. திருத்தப் பரிந்துரை")
+            corrected_edit = st.text_area(
+                "பரிந்துரைக்கப்பட்ட திருத்தம் (ஏற்கும் முன் மாற்றலாம்)",
+                value=st.session_state["corrected"],
+                height=160,
+                key=f"corr_{rid}",
             )
+            accept_col, reject_col = st.columns(2)
+            accept_clicked = accept_col.button("✓ திருத்தத்தை ஏற்கவும்", type="primary", use_container_width=True, key=f"accept_{rid}")
+            reject_clicked = reject_col.button("பரிந்துரையை நிராகரி", use_container_width=True, key=f"reject_{rid}")
+
+            if accept_clicked:
+                st.session_state["accepted_text"] = corrected_edit
+                st.session_state["accepted_run_id"] = rid
+                st.success("திருத்தத்தை ஏற்றுக்கொண்டீர்கள். ஏற்றுக்கொண்ட உரை இப்போது பதிவிறக்கத்திற்குத் தயாராக உள்ளது.")
+            if reject_clicked:
+                st.session_state.pop("accepted_text", None)
+                st.session_state.pop("accepted_run_id", None)
+                st.session_state.pop("corrected", None)
+                st.session_state.pop("findings", None)
+                st.session_state.pop("grammar_audit", None)
+                st.info("திருத்தப் பரிந்துரை நிராகரிக்கப்பட்டது. அசல் உரை மாற்றப்படவில்லை.")
+                st.rerun()
+
+            if st.session_state.get("accepted_run_id") == rid:
+                st.download_button(
+                    "ஏற்றுக்கொண்ட திருத்தப்பட்ட உரையைப் பதிவிறக்கவும் – TXT",
+                    make_txt(st.session_state["accepted_text"]),
+                    "inam-corrected-tamil.txt",
+                    "text/plain; charset=utf-8",
+                    key=f"download_accepted_{rid}",
+                )
+            else:
+                st.caption("திருத்தத்தை ஏற்றுக்கொண்ட பிறகே பதிவிறக்க வசதி கிடைக்கும்.")
 
         audit_items = st.session_state.get("grammar_audit", [])
         if audit_items:
