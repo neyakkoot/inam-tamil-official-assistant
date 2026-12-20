@@ -1,31 +1,169 @@
-# இனம் – தமிழ் அலுவல் உதவி (Version 3.6.0)
+# Inam – Tamil Official Assistant (Version 3.6.0)
 
-தமிழ் உரைத் திருத்தம், அலுவல் மொழிநடை மாற்றம், அலுவல் ஆவண உருவாக்கம், குரல் தட்டச்சு மற்றும் பதிவிறக்கம் ஆகியவற்றுக்கான Streamlit செயலி.
+A Streamlit application for Tamil text correction, official language refinement, official document drafting, voice typing, and document downloads.
 
-*https://inam-tamil-official-assistant.streamlit.app/*
+**Live Application:** https://inam-tamil-official-assistant.streamlit.app/
 
-## முக்கிய அம்சங்கள்
+## Key Features
 
-### API இல்லாமல் இயங்கும் இலவச வசதிகள்
-- தமிழ் சொற்றொடர் / சொல் இணைப்பு விதிமுறைத் திருத்தம்
-- தேவையற்ற இடைவெளி சீரமைப்பு
-- அலுவல் மொழிநடை விதிமுறை மாற்றம்
-- பல வகையான அலுவல் ஆவண வரைவு உருவாக்கம்
-- Word (.docx), TXT, HTML பதிவிறக்கம்
-- நேரடிக் குரல் தட்டச்சுப் பலகை (Chrome/Edge)
-- தமிழ்த் தட்டச்சு விசைப்பலகை & ஒலிப்புத் தட்டச்சு
-- ஒருங்குறி எழுத்துரு முன்னோட்டம் & குறியேற்ற மாற்றி
-- சொற்பிழை & சந்திப்பிழை திருத்தி
-- தமிழ்ச்சொல் சுட்டி & தமிழ்-ஆங்கில அகராதி
-- அகரவரிசைப்படுத்தம் & சொல்லடைவு
-- துணைநூற்பட்டியல் & எண் ↔ எழுத்து மாற்றி
+### Free Features – No API Required
 
-### விருப்பத்தேர்வு AI
-- Gemini API Key அமைக்கப்பட்டால் மட்டும் AI மேம்பாடு செயல்படும்.
-- API Key இல்லாவிட்டாலும் அடிப்படை வசதிகள் தொடர்ந்து இயங்கும்.
-- Gemini API இலவசத் திட்டத்திற்கும் மாதிரி/பயன்பாட்டு வரம்புகள் பொருந்தும்.
+- Tamil word and phrase correction using rule-based methods.
+- Tamil spacing and punctuation correction.
+- Official Tamil language style conversion.
+- Official document draft generation.
+- Word (.docx), TXT, and HTML downloads.
+- Direct voice typing support in Chrome and Edge.
+- Tamil typing keyboard and phonetic typing.
+- Unicode preview and character encoding converter.
+- Tamil spelling and sandhi correction.
+- Tamil word reference and Tamil-English dictionary.
+- Alphabetical sorting and word indexing.
+- Bibliography generation.
+- Number-to-words and words-to-number conversion.
+- Correction suggestions with user approval before applying changes.
 
-## உள்ளூரில் இயக்குதல்
+### Optional AI Features
+
+- Gemini AI enhancement is available when a Gemini API Key is configured.
+- Basic application features continue to work without an API Key.
+- Gemini API usage is subject to Google's model-specific quotas and rate limits.
+- AI-generated corrections are suggestions and should be reviewed before acceptance.
+
+## Local Installation
+
+### 1. Create a virtual environment
 
 ```bash
 python -m venv .venv
+```
+
+### 2. Activate the environment
+
+**Windows PowerShell:**
+
+```powershell
+.venv\Scripts\activate
+```
+
+**Linux / macOS:**
+
+```bash
+source .venv/bin/activate
+```
+
+### 3. Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Optional AI and retrieval dependencies
+
+```bash
+pip install -r requirements-ai.txt
+```
+
+### 5. Run the application
+
+```bash
+streamlit run app.py
+```
+
+## Gemini API Configuration
+
+Create an API Key using Google AI Studio:
+
+https://aistudio.google.com/api-keys
+
+Create a `.streamlit/secrets.toml` file in the project directory:
+
+```toml
+GEMINI_API_KEY = "YOUR_GEMINI_API_KEY"
+GEMINI_MODEL = "gemini-2.5-flash"
+```
+
+Never upload this secrets file to GitHub.
+
+The Gemini model name should be checked against the currently available models in Google AI Studio.
+
+## Streamlit Community Cloud Deployment
+
+1. Push the updated project to GitHub.
+2. Open the application settings in Streamlit Community Cloud.
+3. Open the Secrets section.
+4. Add the following configuration if AI features are required:
+
+```toml
+GEMINI_API_KEY = "YOUR_GEMINI_API_KEY"
+GEMINI_MODEL = "gemini-2.5-flash"
+```
+
+5. Save the configuration.
+6. Reboot the application.
+
+The application can continue to provide its basic features without a Gemini API Key.
+
+## Official Document Generation
+
+1. Open the Official Document tab.
+2. Select the required document type.
+3. Upload a sample DOCX, text-based PDF, or TXT file when required.
+4. Enter the details for the new document.
+5. Select the document generation option.
+6. Review the generated draft.
+7. Download the document in Word, TXT, or HTML format.
+
+**Note:** OCR for scanned image-based PDFs is not included in this version. Text-selectable PDFs are required.
+
+## Inam Official Stamp Configuration
+
+The application displays the official Inam stamp in the header.
+
+Default image path:
+
+```text
+Inam_Logos/
+    இனம் முத்திரை.jpg
+```
+
+Place the image inside the `Inam_Logos` directory in the project root.
+
+The application searches for the following images in order:
+
+1. `Inam_Logos/இனம் முத்திரை.jpg`
+2. `assets/inam_stamp.png` as a fallback.
+
+To configure a custom image path, use the `INAM_STAMP_PATH` environment variable.
+
+**Windows PowerShell:**
+
+```powershell
+$env:INAM_STAMP_PATH = "Inam_Logos/இனம் முத்திரை.jpg"
+streamlit run app.py
+```
+
+The Marutham font should be installed on the user's computer. Noto Sans Tamil or Latha can be used as fallback fonts.
+
+## Security and Limitations
+
+- Never hardcode API Keys in `app.py` or other source files.
+- Use Streamlit Secrets or environment variables for API configuration.
+- Gemini API quotas and rate limits are controlled by Google and may change.
+- Data submitted to the free API service is subject to the provider's data policies.
+- Do not submit confidential government documents or sensitive personal information to external AI services.
+- Rule-based Tamil correction is not a complete Tamil grammar validator.
+- Context-dependent corrections should be presented as suggestions.
+- Original text must remain unchanged until the user accepts a correction.
+- Official document drafts must be reviewed by a human before publication or submission.
+- Maximum uploaded file size: **10 MB**.
+
+## Project Information
+
+**Project:** Inam – Tamil Official Assistant  
+**Version:** 3.6.0  
+**Platform:** Python and Streamlit  
+**Language:** Tamil  
+**AI Integration:** Optional Gemini API  
+**Application:** https://inam-tamil-official-assistant.streamlit.app/
+
