@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 import streamlit as st
 import streamlit.components.v1 as components
 from io import BytesIO
@@ -410,8 +413,37 @@ def _render_live_voice_typing_board():
     components.html(html_code, height=430)
 
 
-st.title("📝 இனம் – தமிழ் அலுவல் உதவி")
-st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 3.5.1")
+# இனம் முத்திரை – பயன்பாட்டின் தலைப்புப் பகுதியில்
+_APP_DIR = Path(__file__).resolve().parent
+
+
+def _resolve_stamp_path() -> Path | None:
+    """Configured stamp first, then the requested project path, then legacy fallback."""
+    configured = os.getenv("INAM_STAMP_PATH", "").strip()
+    candidates = []
+    if configured:
+        configured_path = Path(configured).expanduser()
+        candidates.append(configured_path if configured_path.is_absolute() else _APP_DIR / configured_path)
+
+    candidates.extend([
+        _APP_DIR / "Inam_Logos" / "இனம் முத்திரை.jpg",
+        _APP_DIR / "assets" / "inam_stamp.png",
+    ])
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+_header_logo, _header_title = st.columns([1, 6], vertical_alignment="center")
+with _header_logo:
+    _stamp_path = _resolve_stamp_path()
+    if _stamp_path is not None:
+        st.image(str(_stamp_path), width=112)
+with _header_title:
+    st.title("📝 இனம் – தமிழ் அலுவல் உதவி")
+    st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 3.5.1")
 st.info(
     "மாதிரி அரசு/அலுவல் PDF, DOCX, TXT கோப்புகளைப் பதிவேற்றி அவற்றின் தன்மைக்கு ஏற்பப் புதிய ஆவணங்களை "
     "உருவாக்கும் நுட்பம், குரல் தட்டச்சுப் பலகை, குரல் செய்தி → Word (.docx) ஆவணம், குறியேற்ற மாற்றி, "
