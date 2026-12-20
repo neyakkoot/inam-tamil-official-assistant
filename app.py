@@ -770,27 +770,37 @@ with tab_text:
         st.rerun()
 
     if basic_clicked:
-        _clear_text_results()
-        if source.strip():
-            corrected, findings = correct_text(source)
-            corrected, sandhi_notes = check_sandhi(corrected)
-            for sn in sandhi_notes:
-                findings.append({
-                    "category": "சந்திப்பிழை",
-                    "original": "நிலைமொழி + வருமொழி",
-                    "suggestion": "வல்லினம் மிகுந்தது",
-                    "reason": sn,
-                })
-            st.session_state["run_id"] += 1
-            st.session_state.update(
-                source=source,
-                corrected=corrected,
-                findings=findings,
-                official=None,
-                style_notes=[],
-            )
-        else:
-            st.warning("முதலில் திருத்த வேண்டிய உரையை உள்ளிடவும்.")
+    _clear_text_results()
+    if source.strip():
+        corrected, findings = correct_text(source)
+        # check_sandhi() இனி correct_text()-இல் உள்ளேயே அழைக்கப்படுகிறது
+        # (TamilSandhi 20 விதிகள் + fallback)
+
+        # Fuzzy பரிந்துரைகளைச் சேர் (தானாக மாற்றாமல்)
+        if not findings:
+            from inam.corrector import suggest_word_corrections
+            for word in re.findall(r"[\u0B80-\u0BFF]+", corrected):
+                if len(word) >= 4:
+                    sugg = suggest_word_corrections(word, limit=2, score_cutoff=80)
+                    for s in sugg:
+                        if s["word"] != word:
+                            findings.append({
+                                "category": "அகராதி பரிந்துரை",
+                                "original": word,
+                                "suggestion": s["word"],
+                                "reason": f"நெருக்கமான சொல் (நம்பிக்கை: {s['score']}%) – பொருளைப் பார்த்து உறுதிப்படுத்தவும்.",
+                            })
+
+        st.session_state["run_id"] += 1
+        st.session_state.update(
+            source=source,
+            corrected=corrected,
+            findings=findings,
+            official=None,
+            style_notes=[],
+        )
+    else:
+        st.warning("முதலில் திருத்த வேண்டிய உரையை உள்ளிடவும்.")
 
     if sandhi_clicked:
         _clear_text_results()
