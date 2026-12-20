@@ -1,15 +1,17 @@
 """
-app.py – இனம் தமிழ் அலுவல் உதவி (பதிப்பு 4.0)
+app.py – இனம் தமிழ் அலுவல் உதவி (பதிப்பு 4.3)
 
-முக்கிய மேம்பாடுகள்:
+முக்கிய அம்சங்கள்:
 - IndentationError சரிசெய்யப்பட்டது
 - import re சேர்க்கப்பட்டது
-- ai_clicked → API இல்லாமல் offline fallback
+- ai_clicked → API இல்லாமல் offline fallback, 8s விரைவு spinner
 - basic_clicked → fuzzy பரிந்துரைகள்
 - document_edit → session_state sync
 - MAX_UPLOAD_MB = 10
 - st.html() CSS (Streamlit 1.46+)
 - Noto Sans Tamil font import
+- components.html height 540
+- அனைத்து 6 தாவல்களும் முழுமையாக
 """
 
 import os
@@ -520,7 +522,7 @@ with _header_logo:
         st.image(str(_stamp_path), width=124)
 with _header_title:
     st.title("📝 இனம் – தமிழ் அலுவல் உதவி")
-    st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 4.0.0")
+    st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 4.3.0")
 
 st.info(
     "மாதிரி அரசு/அலுவல் PDF, DOCX, TXT கோப்புகளைப் பதிவேற்றி அவற்றின் தன்மைக்கு ஏற்பப் புதிய ஆவணங்களை "
@@ -879,7 +881,7 @@ with tab_text:
                 )
             else:
                 try:
-                    with st.spinner("Gemini AI விரைவு ஆய்வு நடைபெறுகிறது... (காலவரம்பு: 12 விநாடிகள்)"):
+                    with st.spinner("Gemini AI விரைவு ஆய்வு... (8 விநாடிகள்)"):
                         improved, ai_suggestions = improve_with_ai_detailed(rule_corrected, rule_findings)
                     seen_originals = {r.get("original") for r in rule_findings}
                     combined_findings = rule_findings + [
@@ -901,7 +903,7 @@ with tab_text:
                         style_notes=[],
                     )
                 except Exception as exc:
-                    st.info(f"Gemini AI வழங்கி பிழை – உள்ளூர் திருத்தம்: {exc}")
+                    st.info(f"Gemini AI வழங்கி பிழை – உள்ளூர் திருத்தம்: {str(exc)[:120]}")
                     st.session_state["run_id"] += 1
                     st.session_state.update(
                         source=source,
@@ -1401,11 +1403,12 @@ with tab_research:
 # தாவல் 6: வழிகாட்டி
 # =========================================================
 with tab_guide:
-    st.subheader("பயன்பாட்டு வழிகாட்டி – இனம் 4.0")
+    st.subheader("பயன்பாட்டு வழிகாட்டி – இனம் 4.3")
     st.markdown("""
 - **அலுவல் ஆவணம் (மாதிரி கோப்பு வடிவமைப்பு):** அரசுச் சுற்றறிக்கை (PDF), அரசாணை, குறிப்பாணை போன்ற பல பக்க கோப்புகளைப் பதிவேற்றி, உள்ளே தரவேண்டிய குறிப்புகளையும் பார்வை/பெறுநர் விவரங்களையும் உள்ளிட்டுத் தமிழிலோ ஆங்கிலத்திலோ புதிய **Word (.docx)** ஆவணமாகப் பெறலாம்.
 - **மொழித்திருத்தம்:** சொற்பிழை, மயங்கொலிப் பிழை, வல்லினம் மிகும் சந்திப்பிழை (TamilSandhi 20 விதிகள்) ஆகியவற்றை API இல்லாமலேயே உடனடியாகத் திருத்தலாம்.
 - **தட்டச்சு & குரல்:** பேசும்போதே உடனுக்குடன் ஒருங்குறியில் தட்டச்சாகும் **குரல் தட்டச்சுப் பலகை**, குரல் செய்தியைச் சுற்றறிக்கை / பரப்புரை அறிக்கை / அரசு அறிக்கை வடிவங்களில் **Word (.docx)** ஆவணமாக உருவாக்கும் வசதி, `.webm`/`.mp3`/`.wav` ஒலிக்கோப்பு மாற்றம் ஆகியவற்றைப் பயன்படுத்தலாம்.
 - **சொல், அகராதி & ஆய்வுக் கருவிகள்:** தமிழ்ச்சொல் சுட்டி, தமிழ்-ஆங்கில அலுவல் அகராதி, அகர வரிசைப்படுத்தம், சொல்லடைவு (Indexing), துணைநூற்பட்டியல் (Bibliography), எண் ↔ தமிழ் எழுத்து மாற்றி ஆகியவை இடம்பெற்றுள்ளன.
 - **கோப்பு அளவு வரம்பு:** பதிவேற்றப்படும் ஒவ்வொரு கோப்பும் அதிகபட்சம் **10MB** மட்டுமே.
+- **AI திருத்தம்:** Gemini API Key அமைக்கப்பட்டால் 8 விநாடிகளில் விரைவான AI பதில்; இல்லாவிட்டால் உள்ளூர் விதிமுறைத் திருத்தம் உடனடியாக.
 """)
