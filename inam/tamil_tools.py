@@ -143,12 +143,9 @@ TAM_MAP = {
 
 def _apply_legacy_to_unicode(text: str, mapping: dict) -> str:
     out = text
-    # நீளமான குறியீடுகளை முதலில் மாற்றல்
     for k in sorted(mapping.keys(), key=len, reverse=True):
         out = out.replace(k, mapping[k])
-    # கொம்பு எழுத்துகளை (ெ, ே, ை) உயிர்மெய் ஒழுங்கிற்கு மாற்றல்
     out = re.sub(r"([ெேை])([க-ஹ])", r"\2\1", out)
-    # ொ, ோ, ௌ இணைப்புச் சீரமைப்பு
     out = out.replace("ொ", "ொ").replace("ோ", "ோ").replace("ெள", "ௌ")
     return out
 
@@ -184,25 +181,12 @@ def convert_encoding(text: str, mode: str) -> str:
 
 
 # ---------------------------------------------------------
-# 3. சந்திப்பிழை திருத்தி (Sandhi Checker)
+# 3. சந்திப்பிழை திருத்தி (corrector.py-இன் துல்லியமான விதியை அழைக்கும்)
 # ---------------------------------------------------------
-SANDHI_RULES = [
-    (r"\b(அந்த|இந்த|எந்த)\s+([கசதப])", r"\1 \2்\2", "சுட்டெழுத்துப் பின் வல்லினம் மிகும் (எ.கா: அந்தக் கடிதம்)"),
-    (r"\b(மிக|மிகவும்)\s+([கசதப])", r"\1 \2்\2", "'மிக' என்னும் உரிச்சொல் பின் வல்லினம் மிகும்"),
-    (r"\b(தனி|புது|பொது)\s+([கசதப])", r"\1 \2்\2", "பண்புத்தொகை/நிலைமொழிப் பின் வல்லினம் மிகும்"),
-    (r"([அ-ஔக-ஹா-ௌ])க்கு\s+([கசதப])", r"\1க்கு \2்\2", "நான்காம் வேற்றுமை உருபு ('கு') பின் வல்லினம் மிகும்"),
-    (r"([அ-ஔக-ஹா-ௌ])ஐ\s+([கசதப])", r"\1ஐ \2்\2", "இரண்டாம் வேற்றுமை விரி ('ஐ') பின் வல்லினம் மிகும்"),
-    (r"\b(இங்கு|அங்கு|எங்கு|இனி)\s+([கசதப])", r"\1 \2்\2", "இடப்பெயர்/இடைச்சொல் பின் வல்லினம் மிகும்"),
-]
-
-
 def check_sandhi(text: str):
-    corrected = text
-    notes = []
-    for pattern, repl, desc in SANDHI_RULES:
-        if re.search(pattern, corrected):
-            corrected = re.sub(pattern, repl, corrected)
-            notes.append(desc)
+    from inam.corrector import apply_sandhi_rules
+    corrected, findings = apply_sandhi_rules(text)
+    notes = [f"{f['original']} → {f['suggestion']} ({f['reason']})" for f in findings]
     return corrected, list(dict.fromkeys(notes))
 
 
