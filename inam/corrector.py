@@ -1,16 +1,7 @@
 """
-inam/corrector.py – பதிப்பு 3.9
-தமிழ் உரைத் திருத்தம்:
-- TamilSandhi (12 வல்லினம் சேர்ப்பு + 8 நீக்குதல் விதிகள்)
-- TamilMayangoliSpell (mT5 சூழல் சார்ந்த மயங்கொலி திருத்தம் – optional)
-- சொற்களஞ்சியம் + உருபனியல் + அலுவல் மொழிநடை
-- விரிவான மொழி ஆய்வு
-
-முக்கிய மேம்பாடுகள்:
-1. TamilSandhi ஒருங்கிணைப்பு – 20 விதிகள் (முன்னர் 4 மட்டுமே)
-2. Mayangoli mT5 மாதிரி ஒருங்கிணைப்பு (optional – transformers இருந்தால்)
-3. Fuzzy பரிந்துரைகள் – அகராதியில் இல்லாத சொற்களுக்கு
-4. analyze_tamil_text() → correct_text() அழைக்காது (இரட்டிப்பு நீக்கம்)
+inam/corrector.py – பதிப்பு 4.0
+தமிழ் உரைத் திருத்தம் – TamilSandhi 20 விதிகள் + Mayangoli mT5 (optional) +
+சொற்களஞ்சியம் + உருபனியல் + அலுவல் மொழிநடை + விரிவான ஆய்வு.
 """
 
 from __future__ import annotations
@@ -18,7 +9,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from functools import lru_cache
-
 
 # ===========================================================================
 # 1. TamilSandhi – வெளிப்புற தொகுப்பு (12 சேர்ப்பு + 8 நீக்குதல்)
@@ -30,21 +20,19 @@ except ImportError:
     _TAMILSANDHI_AVAILABLE = False
     _tamilsandhi_check = None
 
-
 # ===========================================================================
 # 2. TamilMayangoliSpell – mT5 மாதிரி (optional)
 # ===========================================================================
 _MAYANGOLI_MODEL = None
 _MAYANGOLI_AVAILABLE = False
 
+
 def _load_mayangoli_model():
-    """mT5 மயங்கொலி திருத்த மாதிரியை lazy load செய்."""
     global _MAYANGOLI_MODEL, _MAYANGOLI_AVAILABLE
     if _MAYANGOLI_MODEL is not None:
         return _MAYANGOLI_MODEL
     try:
         from transformers import pipeline
-        # TamilMayangoliSpell mT5 மாதிரி – HuggingFace இல்லாவிட்டால் skip
         _MAYANGOLI_MODEL = pipeline(
             "text2text-generation",
             model="TamilGeekGirl/TamilMayangoliSpell-mT5",
@@ -58,10 +46,6 @@ def _load_mayangoli_model():
 
 
 def mayangoli_correct(text: str) -> tuple[str, list[dict]]:
-    """
-    சூழல் சார்ந்த மயங்கொலி திருத்தம் (ல/ள/ழ, ர/ற, ந/ன/ண).
-    மாதிரி இல்லாவிட்டால் உரையை அப்படியே திருப்பு.
-    """
     model = _load_mayangoli_model()
     if model is None or not text.strip():
         return text, []
@@ -81,7 +65,7 @@ def mayangoli_correct(text: str) -> tuple[str, list[dict]]:
 
 
 # ===========================================================================
-# 3. விரிவான சொற்களஞ்சியம் (TamilSandhi-உடன் இணைந்து செயல்படும்)
+# 3. விரிவான சொற்களஞ்சியம்
 # ===========================================================================
 TAMIL_LEXICON_CORRECTIONS: dict[str, tuple[str, str]] = {
     "பயிற்சிகளிள்": ("பயிற்சிகளில்", "ஏழாம் வேற்றுமை '-இல்' – 'ல்' வரவேண்டும்."),
@@ -128,7 +112,6 @@ TAMIL_LEXICON_CORRECTIONS: dict[str, tuple[str, str]] = {
     "இருக்கின்றனர்": ("உள்ளனர்", "அலுவல் நடையில் 'உள்ளனர்' சிறந்தது."),
 }
 
-
 # ===========================================================================
 # 4. பல சொல் தொடர் விதிகள்
 # ===========================================================================
@@ -142,7 +125,6 @@ PHRASE_RULES: list[tuple[str, str, str]] = [
     ("நடைபெற இருக்கின்ற", "நடைபெறவுள்ள", "அலுவல் மொழியில் சுருக்கமான எதிர்காலக் குறிப்பு."),
     ("மேற்கொள்ள வேண்டும்", "மேற்கொள்ளப்பட வேண்டும்", "செயப்பாட்டு வினை அலுவல் வடிவம்."),
 ]
-
 
 # ===========================================================================
 # 5. உருபனியல் விகுதி விதிகள்
@@ -179,10 +161,6 @@ SANDHI_PATTERNS_FALLBACK: list[tuple[str, object, str]] = [
 
 
 def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
-    """
-    TamilSandhi தொகுப்பு இருந்தால் அதைப் பயன்படுத்து (20 விதிகள்).
-    இல்லாவிட்டால் உள்ளூர் fallback (4 விதிகள்).
-    """
     findings: list[dict] = []
     if _TAMILSANDHI_AVAILABLE and _tamilsandhi_check is not None:
         try:
@@ -197,7 +175,6 @@ def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
             return corrected, findings
         except Exception:
             pass
-    # Fallback
     result = text
     for pattern, repl_fn, reason in SANDHI_PATTERNS_FALLBACK:
         for m in list(re.finditer(pattern, result)):
@@ -215,7 +192,7 @@ def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
 
 
 # ===========================================================================
-# 7. அலுவல் மொழிநடை மாற்ற விதிகள்
+# 7. அலுவல் மொழிநடை விதிகள்
 # ===========================================================================
 OFFICIAL_STYLE_RULES: list[tuple[str, str, str]] = [
     ("அனுப்பிவைக்க வேண்டும்", "அனுப்பிவைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது", "கோரிக்கைத் தன்மையுள்ள மரியாதையான அலுவல் மொழிநடை."),
@@ -339,40 +316,25 @@ def suggest_word_corrections(word: str, limit: int = 5, score_cutoff: int = 72) 
 
 
 def correct_text(text: str) -> tuple[str, list[dict]]:
-    """
-    தீர்மானிக்கக்கூடிய உயர்-நம்பிக்கை விதிகளைப் பயன்படுத்து.
-    1. Lexicon (எழுத்துப் பிழை/மயங்கொலி/பேச்சுவழக்கு)
-    2. Morphology (உருபனியல்)
-    3. Phrases (கூட்டுவினை)
-    4. Sandhi (TamilSandhi 20 விதிகள் அல்லது fallback)
-    5. Mayangoli (mT5 – optional)
-    6. Whitespace + punctuation
-    """
     text = normalize_tamil_text(text)
     findings: list[dict] = []
 
-    # 1. Lexicon
     result, lex_findings = _apply_lexicon(text)
     findings.extend(lex_findings)
 
-    # 2. Morphology
     result, morph_findings = _apply_morphology(result)
     findings.extend(morph_findings)
 
-    # 3. Phrases
     result, phrase_findings = _apply_phrases(result, PHRASE_RULES, "சொற்றொடர் / சொல் இணைப்பு")
     findings.extend(phrase_findings)
 
-    # 4. Sandhi – TamilSandhi (20 விதிகள்) அல்லது fallback
     result, sandhi_findings = _apply_sandhi(result)
     findings.extend(sandhi_findings)
 
-    # 5. Mayangoli – mT5 (optional)
     if _MAYANGOLI_AVAILABLE:
         result, maya_findings = mayangoli_correct(result)
         findings.extend(maya_findings)
 
-    # 6. Whitespace
     normalized = re.sub(r"[ \t]{2,}", " ", result)
     if normalized != result:
         findings.append({
@@ -383,7 +345,6 @@ def correct_text(text: str) -> tuple[str, list[dict]]:
         })
         result = normalized
 
-    # 7. Punctuation
     punct_fixed = re.sub(r"\s+([,.;:!?])", r"\1", result)
     if punct_fixed != result:
         findings.append({
@@ -415,24 +376,15 @@ def convert_to_official_style(text: str) -> tuple[str, list[str]]:
     return result, notes
 
 
-# ===========================================================================
-# விரிவான தமிழ் மொழி ஆய்வு
-# ===========================================================================
 def analyze_tamil_text(text: str) -> list[dict]:
-    """
-    Conservative spelling/grammar/style diagnostics.
-    IMPORTANT: correct_text()-ஐ உள்ளே அழைக்காது (இரட்டிப்பு நீக்கம்).
-    """
     text = normalize_tamil_text(text)
     findings: list[dict] = []
     if not text.strip():
         return findings
 
-    # 1. Known orthographic corrections (lexicon only)
     _, known = _apply_lexicon(text)
     findings.extend(known)
 
-    # 2. Consecutive duplicate words
     for match in re.finditer(r"([\u0B80-\u0BFF]+)\s+\1", text):
         word = match.group(1)
         findings.append({
@@ -442,7 +394,6 @@ def analyze_tamil_text(text: str) -> list[dict]:
             "reason": "அடுத்தடுத்து ஒரே சொல் இருமுறை வந்துள்ளது. ஒன்றை நீக்கிப் பார்க்கவும்.",
         })
 
-    # 3. Conservative agreement warnings
     agreement_patterns = [
         (r"அவர்\s+[^.!?\n]{0,45}?(?:வந்தான்|சென்றான்|செய்தான்|கூறினான்)",
          "அவர் … வந்தார் / சென்றார் / செய்தார் / கூறினார்",
@@ -460,7 +411,6 @@ def analyze_tamil_text(text: str) -> list[dict]:
                 "reason": reason + " இது தானியங்கி திருத்தம் அல்ல; சூழலைப் பார்த்து உறுதிப்படுத்தவும்.",
             })
 
-    # 4. Repeated punctuation & spacing
     for match in re.finditer(r"([,;:!?。])\1+", text):
         findings.append({
             "category": "நிறுத்தற்குறி",
@@ -477,7 +427,6 @@ def analyze_tamil_text(text: str) -> list[dict]:
             "reason": "நிறுத்தற்குறிக்கு முன் உள்ள தேவையற்ற இடைவெளியை நீக்கலாம்.",
         })
 
-    # 5. Dictionary-based word suggestions
     tamil_words = re.findall(r"[\u0B80-\u0BFF]+", text)
     try:
         from inam.tamil_tools import TAMIL_DICTIONARY
@@ -495,7 +444,6 @@ def analyze_tamil_text(text: str) -> list[dict]:
                     "reason": "இந்தச் சொல் அகராதியில் நேரடியாகக் கிடைக்கவில்லை. நெருக்கமான சொற்கள் மட்டும் பரிந்துரைக்கப்படுகின்றன.",
                 })
 
-    # 6. Deduplicate
     unique: list[dict] = []
     seen = set()
     for item in findings:
