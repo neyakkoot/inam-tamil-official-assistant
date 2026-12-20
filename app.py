@@ -1,6 +1,5 @@
 import streamlit as st
 import streamlit.components.v1 as components
-from io import BytesIO
 
 from inam.corrector import correct_text, convert_to_official_style
 from inam.ai_assistant import (
@@ -78,150 +77,32 @@ def _render_live_voice_typing_board():
             padding: 20px;
             box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
         }
-        .board-header {
-            text-align: center;
-            margin-bottom: 14px;
-        }
-        .board-title {
-            font-size: 22px;
-            font-weight: 700;
-            color: #1e3a8a;
-            margin: 0 0 4px 0;
-        }
-        .board-sub {
-            font-size: 13.5px;
-            color: #475569;
-            margin: 0;
-        }
-        .toolbar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px;
-            margin-bottom: 12px;
-        }
-        .lang-group {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 14px;
-            font-weight: 600;
-            color: #1e293b;
-        }
-        select {
-            padding: 6px 12px;
-            border-radius: 8px;
-            border: 1px solid #cbd5e1;
-            font-size: 14px;
-            background: #f8fafc;
-            cursor: pointer;
-        }
-        .status-pill {
-            padding: 6px 14px;
-            border-radius: 999px;
-            font-size: 13px;
-            font-weight: 600;
-            background: #f1f5f9;
-            color: #475569;
-            border: 1px solid #e2e8f0;
-            transition: all 0.2s ease;
-        }
-        .status-pill.listening {
-            background: #dcfce7;
-            color: #15803d;
-            border-color: #86efac;
-        }
-        .status-pill.error {
-            background: #fee2e2;
-            color: #b91c1c;
-            border-color: #fca5a5;
-        }
-        .editor-wrap {
-            position: relative;
-            border: 1.5px solid #cbd5e1;
-            border-radius: 12px;
-            background: #ffffff;
-            padding: 12px 12px 12px 64px;
-            transition: border-color 0.2s;
-        }
-        .editor-wrap:focus-within {
-            border-color: #2563eb;
-        }
-        .mic-btn {
-            position: absolute;
-            top: 14px;
-            left: 12px;
-            width: 42px;
-            height: 42px;
-            border-radius: 50%;
-            border: none;
-            background: #2563eb;
-            color: #ffffff;
-            font-size: 19px;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            box-shadow: 0 3px 10px rgba(37, 99, 235, 0.35);
-            transition: all 0.2s ease;
-        }
+        .board-header { text-align: center; margin-bottom: 14px; }
+        .board-title { font-size: 22px; font-weight: 700; color: #1e3a8a; margin: 0 0 4px 0; }
+        .board-sub { font-size: 13.5px; color: #475569; margin: 0; }
+        .toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+        .lang-group { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #1e293b; }
+        select { padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px; background: #f8fafc; cursor: pointer; }
+        .status-pill { padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; transition: all 0.2s ease; }
+        .status-pill.listening { background: #dcfce7; color: #15803d; border-color: #86efac; }
+        .status-pill.error { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+        .editor-wrap { position: relative; border: 1.5px solid #cbd5e1; border-radius: 12px; background: #ffffff; padding: 12px 12px 12px 64px; transition: border-color 0.2s; }
+        .editor-wrap:focus-within { border-color: #2563eb; }
+        .mic-btn { position: absolute; top: 14px; left: 12px; width: 42px; height: 42px; border-radius: 50%; border: none; background: #2563eb; color: #ffffff; font-size: 19px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(37, 99, 235, 0.35); transition: all 0.2s ease; }
         .mic-btn:hover { transform: scale(1.05); }
-        .mic-btn.recording {
-            background: #dc2626;
-            box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.2);
-            animation: pulse 1.3s infinite;
-        }
+        .mic-btn.recording { background: #dc2626; box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.2); animation: pulse 1.3s infinite; }
         @keyframes pulse {
             0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
             70% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); }
             100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
         }
-        textarea {
-            width: 100%;
-            min-height: 145px;
-            border: none;
-            outline: none;
-            resize: vertical;
-            font-size: 17px;
-            line-height: 1.65;
-            color: #0f172a;
-            background: transparent;
-        }
-        .footer-bar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px;
-            margin-top: 12px;
-            font-size: 13px;
-        }
-        .counters {
-            color: #2563eb;
-            font-weight: 600;
-        }
-        .actions {
-            display: flex;
-            gap: 10px;
-            align-items: center;
-        }
-        .action-btn {
-            border: 1px solid #cbd5e1;
-            background: #f8fafc;
-            color: #1e293b;
-            padding: 6px 12px;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 600;
-            cursor: pointer;
-        }
+        textarea { width: 100%; min-height: 145px; border: none; outline: none; resize: vertical; font-size: 17px; line-height: 1.65; color: #0f172a; background: transparent; }
+        .footer-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 13px; }
+        .counters { color: #2563eb; font-weight: 600; }
+        .actions { display: flex; gap: 10px; align-items: center; }
+        .action-btn { border: 1px solid #cbd5e1; background: #f8fafc; color: #1e293b; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
         .action-btn:hover { background: #e2e8f0; }
-        .action-btn.danger {
-            color: #dc2626;
-            border-color: #fecaca;
-            background: #fef2f2;
-        }
+        .action-btn.danger { color: #dc2626; border-color: #fecaca; background: #fef2f2; }
         .action-btn.danger:hover { background: #fee2e2; }
     </style>
     </head>
@@ -231,7 +112,6 @@ def _render_live_voice_typing_board():
             <h3 class="board-title">குரல் தட்டச்சுப் பலகை (Live Voice Typing)</h3>
             <p class="board-sub">பேசுங்கள்... உடனுக்குடன் துல்லியமான ஒருங்குறி (Unicode) உரையாக மாறும்</p>
         </div>
-
         <div class="toolbar">
             <div class="lang-group">
                 <label for="langSelect">மொழி:</label>
@@ -244,12 +124,10 @@ def _render_live_voice_typing_board():
             </div>
             <div id="statusPill" class="status-pill">● தயார்</div>
         </div>
-
         <div class="editor-wrap">
             <button id="micBtn" class="mic-btn" onclick="toggleMic()" title="மைக் குறியீட்டை அழுத்திப் பேசத் தொடங்குங்கள்">🎙️</button>
             <textarea id="voiceText" oninput="syncManualEdit()" placeholder="இங்குள்ள மைக் குறியீட்டை அழுத்திப் பேசத் தொடங்குங்கள்..."></textarea>
         </div>
-
         <div class="footer-bar">
             <div class="counters">
                 சொற்கள்: <span id="wordCount">0</span> &nbsp;|&nbsp; எழுத்துக்கள்: <span id="charCount">0</span>
@@ -261,7 +139,6 @@ def _render_live_voice_typing_board():
             </div>
         </div>
     </div>
-
     <script>
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
         const micBtn = document.getElementById("micBtn");
@@ -281,16 +158,8 @@ def _render_live_voice_typing_board():
             const trimmed = val.trim();
             wordCountEl.innerText = trimmed ? trimmed.split(/\\s+/).length : 0;
         }
-
-        function syncManualEdit() {
-            committedText = voiceText.value;
-            updateCounters();
-        }
-
-        function setStatus(text, mode) {
-            statusPill.innerText = text;
-            statusPill.className = "status-pill" + (mode ? " " + mode : "");
-        }
+        function syncManualEdit() { committedText = voiceText.value; updateCounters(); }
+        function setStatus(text, mode) { statusPill.innerText = text; statusPill.className = "status-pill" + (mode ? " " + mode : ""); }
 
         if (SpeechRecognition) {
             recognition = new SpeechRecognition();
@@ -298,12 +167,7 @@ def _render_live_voice_typing_board():
             recognition.continuous = true;
             recognition.interimResults = true;
 
-            recognition.onstart = () => {
-                isListening = true;
-                micBtn.classList.add("recording");
-                setStatus("● கேட்கிறது... பேசுங்கள்", "listening");
-            };
-
+            recognition.onstart = () => { isListening = true; micBtn.classList.add("recording"); setStatus("● கேட்கிறது... பேசுங்கள்", "listening"); };
             recognition.onresult = (event) => {
                 let interimTranscript = "";
                 for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -320,29 +184,16 @@ def _render_live_voice_typing_board():
                 voiceText.scrollTop = voiceText.scrollHeight;
                 updateCounters();
             };
-
             recognition.onerror = (event) => {
-                if (event.error === "no-speech") {
-                    return;
-                }
+                if (event.error === "no-speech") return;
                 isListening = false;
                 micBtn.classList.remove("recording");
-                if (event.error === "not-allowed") {
-                    setStatus("⚠️ மைக் அனுமதி மறுக்கப்பட்டது (Browser Settings-இல் அனுமதிக்கவும்)", "error");
-                } else {
-                    setStatus("⚠️ பிழை: " + event.error, "error");
-                }
+                if (event.error === "not-allowed") setStatus("⚠️ மைக் அனுமதி மறுக்கப்பட்டது", "error");
+                else setStatus("⚠️ பிழை: " + event.error, "error");
             };
-
             recognition.onend = () => {
-                if (isListening) {
-                    try {
-                        recognition.start();
-                    } catch (e) {}
-                } else {
-                    micBtn.classList.remove("recording");
-                    setStatus("● தயார்", "");
-                }
+                if (isListening) { try { recognition.start(); } catch (e) {} }
+                else { micBtn.classList.remove("recording"); setStatus("● தயார்", ""); }
             };
         } else {
             micBtn.disabled = true;
@@ -351,57 +202,25 @@ def _render_live_voice_typing_board():
 
         function toggleMic() {
             if (!recognition) return;
-            if (isListening) {
-                isListening = false;
-                recognition.stop();
-                micBtn.classList.remove("recording");
-                setStatus("● நிறுத்தப்பட்டது", "");
-            } else {
-                committedText = voiceText.value;
-                recognition.lang = langSelect.value;
-                try {
-                    recognition.start();
-                } catch (e) {}
-            }
+            if (isListening) { isListening = false; recognition.stop(); micBtn.classList.remove("recording"); setStatus("● நிறுத்தப்பட்டது", ""); }
+            else { committedText = voiceText.value; recognition.lang = langSelect.value; try { recognition.start(); } catch (e) {} }
         }
-
-        function changeLang() {
-            if (recognition) {
-                recognition.lang = langSelect.value;
-                if (isListening) {
-                    recognition.stop();
-                }
-            }
-        }
-
+        function changeLang() { if (recognition) { recognition.lang = langSelect.value; if (isListening) recognition.stop(); } }
         function copyText() {
             if (!voiceText.value) return;
             navigator.clipboard.writeText(voiceText.value).then(() => {
-                setStatus("📋 உரை நகலெடுக்கப்பட்டது! கீழே உள்ள பெட்டியில் ஒட்டவும்", "listening");
-                setTimeout(() => {
-                    if (isListening) setStatus("● கேட்கிறது... பேசுங்கள்", "listening");
-                    else setStatus("● தயார்", "");
-                }, 2200);
+                setStatus("📋 உரை நகலெடுக்கப்பட்டது!", "listening");
+                setTimeout(() => { setStatus(isListening ? "● கேட்கிறது... பேசுங்கள்" : "● தயார்", isListening ? "listening" : ""); }, 2200);
             });
         }
-
         function downloadTxt() {
             if (!voiceText.value.trim()) return;
             const blob = new Blob([voiceText.value], { type: "text/plain;charset=utf-8" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
-            a.href = url;
-            a.download = "inam-voice-typing.txt";
-            a.click();
-            URL.revokeObjectURL(url);
+            a.href = url; a.download = "inam-voice-typing.txt"; a.click(); URL.revokeObjectURL(url);
         }
-
-        function clearText() {
-            committedText = "";
-            voiceText.value = "";
-            updateCounters();
-            if (!isListening) setStatus("● தயார்", "");
-        }
+        function clearText() { committedText = ""; voiceText.value = ""; updateCounters(); if (!isListening) setStatus("● தயார்", ""); }
     </script>
     </body>
     </html>
@@ -410,7 +229,7 @@ def _render_live_voice_typing_board():
 
 
 st.title("📝 இனம் – தமிழ் அலுவல் உதவி")
-st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 3.5.1")
+st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 3.6")
 st.info(
     "மாதிரி அரசு/அலுவல் PDF, DOCX, TXT கோப்புகளைப் பதிவேற்றி அவற்றின் தன்மைக்கு ஏற்பப் புதிய ஆவணங்களை "
     "உருவாக்கும் நுட்பம், குரல் தட்டச்சுப் பலகை, குரல் செய்தி → Word (.docx) ஆவணம், குறியேற்ற மாற்றி, "
@@ -421,14 +240,14 @@ with st.sidebar:
     st.subheader("அடிப்படை வசதிகள் (Offline)")
     st.success("13+ தமிழ் மொழிக் கருவிகள் – API தேவையில்லை")
     st.markdown("""
-- மாதிரி ஆவண வடிவமைப்பு & Word (.docx) ஏற்றுமதி
+- மாதிரி ஆவண வடிவமைப்பு, Word (.docx) ஏற்றுமதி
 - நேரடிக் குரல் தட்டச்சுப் பலகை (Live Voice Typing)
-- தமிழ்த் தட்டச்சு விசைப்பலகை & ஒலிப்புத் தட்டச்சு
-- ஒருங்குறி எழுத்துரு & குறியேற்ற மாற்றி
-- சொற்பிழை & சந்திப்பிழை திருத்தி
-- தமிழ்ச்சொல் சுட்டி & தமிழ்-ஆங்கில அகராதி
-- அகரவரிசைப்படுத்தம் & சொல்லடைவு
-- துணைநூற்பட்டியல் & எண் ↔ எழுத்து மாற்றி
+- தமிழ்த் தட்டச்சு விசைப்பலகை, ஒலிப்புத் தட்டச்சு
+- ஒருங்குறி எழுத்துரு, குறியேற்ற மாற்றி
+- சொற்பிழை, சந்திப்பிழை திருத்தி
+- தமிழ்ச்சொல் சுட்டி, தமிழ்-ஆங்கில அகராதி
+- அகரவரிசைப்படுத்தம், சொல்லடைவு
+- துணைநூற்பட்டியல், எண் ↔ எழுத்து மாற்றி
 """)
     st.divider()
     st.subheader("விருப்பத்தேர்வு AI இணைப்பு")
@@ -437,9 +256,8 @@ with st.sidebar:
         st.caption(f"மாதிரி: {get_ai_model()}")
     else:
         st.warning("Gemini API Key அமைக்கப்படவில்லை")
-    st.caption("ரகசிய ஆவணங்கள் மற்றும் தனிப்பட்ட விவரங்களை வெளிப்புற AI-க்கு அனுப்ப வேண்டாம்.")
+    st.caption("ரகசிய ஆவணங்கள், தனிப்பட்ட விவரங்களை வெளிப்புற AI-க்கு அனுப்ப வேண்டாம்.")
 
-# முதலாவதாக 'அலுவல் ஆவணம்' தாவல் அமைக்கப்பட்டுள்ளது
 tab_docs, tab_text, tab_typing, tab_lang_tools, tab_research, tab_guide = st.tabs([
     "அலுவல் ஆவணம்",
     "மொழித்திருத்தம்",
@@ -450,14 +268,13 @@ tab_docs, tab_text, tab_typing, tab_lang_tools, tab_research, tab_guide = st.tab
 ])
 
 # =========================================================
-# தாவல் 1 (முதல் தாவல்): அலுவல் ஆவணம்
+# தாவல் 1: அலுவல் ஆவணம்
 # =========================================================
 with tab_docs:
     st.subheader("📂 மாதிரி அலுவல் கோப்பைப் பதிவேற்றி அதன் தன்மைக்கு ஏற்பப் புதிய ஆவணம் உருவாக்கல்")
     st.write(
         "அரசுச் சுற்றறிக்கை (Circular PDF), அரசாணை, குறிப்பாணை, அலுவல் கடிதம் போன்ற பல பக்க PDF, DOCX அல்லது TXT "
-        "கோப்புகளைப் பதிவேற்றுங்கள். அக்கோப்பின் கட்டமைப்பையும் (தலைப்பு, R.No., பொருள், பார்வை, விதிகள், அட்டவணை, "
-        "ஒப்பம், பெறுநர் பட்டியல், //ஆணைப்படி//) தன்மையையும் உள்வாங்கிப் புதிய ஆவணமாக வடிவமைத்துத் தரும்."
+        "கோப்புகளைப் பதிவேற்றுங்கள். அக்கோப்பின் கட்டமைப்பையும் தன்மையையும் உள்வாங்கிப் புதிய ஆவணமாக வடிவமைத்துத் தரும்."
     )
 
     top_c1, top_c2, top_c3 = st.columns([1.2, 1, 1])
@@ -616,7 +433,7 @@ with tab_docs:
 # தாவல் 2: மொழித்திருத்தம் (சொற்பிழை + சந்திப்பிழை + AI)
 # =========================================================
 with tab_text:
-    st.subheader("தமிழ் உரையைத் திருத்துதல் (சொற்பிழை & சந்திப்பிழை)")
+    st.subheader("தமிழ் உரையைத் திருத்துதல் (சொற்பிழை, சந்திப்பிழை)")
     source = st.text_area(
         "திருத்த வேண்டிய உரை",
         height=200,
@@ -638,15 +455,8 @@ with tab_text:
     if basic_clicked:
         _clear_text_results()
         if source.strip():
+            # correct_text() உள்ளேயே துல்லியமான சந்திப்பிழை திருத்தம் இணைக்கப்பட்டுள்ளது
             corrected, findings = correct_text(source)
-            corrected, sandhi_notes = check_sandhi(corrected)
-            for sn in sandhi_notes:
-                findings.append({
-                    "category": "சந்திப்பிழை",
-                    "original": "நிலைமொழி + வருமொழி",
-                    "suggestion": "வல்லினம் மிகுந்தது",
-                    "reason": sn,
-                })
             st.session_state["run_id"] += 1
             st.session_state.update(
                 source=source,
@@ -665,7 +475,7 @@ with tab_text:
             sandhi_findings = [
                 {
                     "category": "சந்திப்பிழை திருத்தி",
-                    "original": "வல்லினம் மிகா இடம்",
+                    "original": "நிலைமொழி + வருமொழி",
                     "suggestion": "வல்லினம் மிகுதல்",
                     "reason": note,
                 }
@@ -686,7 +496,6 @@ with tab_text:
         _clear_text_results()
         if source.strip():
             corrected, findings = correct_text(source)
-            corrected, _ = check_sandhi(corrected)
             formal, notes = convert_to_official_style(corrected)
             st.session_state["run_id"] += 1
             st.session_state.update(
@@ -705,9 +514,8 @@ with tab_text:
             st.warning("முதலில் மேம்படுத்த வேண்டிய உரையை உள்ளிடவும்.")
         else:
             rule_corrected, rule_findings = correct_text(source)
-            rule_corrected, _ = check_sandhi(rule_corrected)
             try:
-                with st.spinner("உருபனியல் ஆய்வு & Gemini AI பரிந்துரை உருவாக்கப்படுகிறது..."):
+                with st.spinner("உருபனியல் ஆய்வு, Gemini AI பரிந்துரை உருவாக்கப்படுகிறது..."):
                     improved, ai_suggestions = improve_with_ai_detailed(rule_corrected, rule_findings)
                 seen_originals = {r.get("original") for r in rule_findings}
                 combined_findings = rule_findings + [
@@ -718,7 +526,7 @@ with tab_text:
                         "category": "Gemini AI ஆய்வு",
                         "original": "உள்ளீட்டு உரை",
                         "suggestion": "உரை செம்மைப்படுத்தப்பட்டது",
-                        "reason": "எழுத்து, மயங்கொலி, சந்தி மற்றும் அலுவல் மொழிநடை சரிபார்க்கப்பட்டது.",
+                        "reason": "எழுத்து, மயங்கொலி, சந்தி, அலுவல் மொழிநடை சரிபார்க்கப்பட்டது.",
                     }]
                 st.session_state["run_id"] += 1
                 st.session_state.update(
@@ -791,7 +599,6 @@ with tab_typing:
 
     with t_sub_stt:
         _render_live_voice_typing_board()
-
         st.divider()
         st.subheader("📄 குரல் செய்தியை ஆவணமாக வடிவமைத்து சொல்லாய்வி (Word .docx) பதிவிறக்கம்")
         st.caption(
@@ -823,10 +630,7 @@ with tab_typing:
         voice_office = v_col2.text_input("அலுவலகம் / அமைப்பு (விருப்பம்)", placeholder="எ.கா: தமிழ் வளர்ச்சித்துறை")
         voice_place_date = v_col3.text_input("இடம் & நாள் (விருப்பம்)", placeholder="எ.கா: கோயம்புத்தூர், 23.11.2026")
 
-        if st.button(
-            "✨ செய்திக்கு ஏற்ப வடிவமைத்து ஆவணம் உருவாக்கு",
-            type="primary",
-        ):
+        if st.button("✨ செய்திக்கு ஏற்ப வடிவமைத்து ஆவணம் உருவாக்கு", type="primary"):
             if voice_raw_input.strip():
                 try:
                     with st.spinner("குரல் செய்தியைப் பகுப்பாய்ந்து அலுவல் ஆவணமாக வடிவமைக்கிறது..."):
@@ -930,7 +734,7 @@ with tab_typing:
             if c_cols[idx % 9].button(ch, key=f"c_{idx}"):
                 st.session_state["kbd_buffer"] += ch
 
-        st.caption("உயிர்மெய்க் குறியீடுகள் & புள்ளி")
+        st.caption("உயிர்மெய்க் குறியீடுகள், புள்ளி")
         s_cols = st.columns(len(signs))
         for idx, ch in enumerate(signs):
             if s_cols[idx].button(ch, key=f"s_{idx}"):
@@ -985,7 +789,7 @@ with tab_typing:
             f'padding: 16px; border: 1px solid #ddd; border-radius: 8px;">{preview_sample}</div>',
             unsafe_allow_html=True,
         )
-        st.caption("அரசு மற்றும் கல்வி நிறுவன அலுவல் ஆவணங்களுக்குத் தமிழ்நாடு அரசின் 'Marutham' அல்லது 'Noto Sans Tamil' ஒருங்குறி எழுத்துருக்களைப் பயன்படுத்துவது சிறந்தது.")
+        st.caption("அரசு, கல்வி நிறுவன அலுவல் ஆவணங்களுக்குத் தமிழ்நாடு அரசின் 'Marutham' அல்லது 'Noto Sans Tamil' ஒருங்குறி எழுத்துருக்களைப் பயன்படுத்துவது சிறந்தது.")
 
 # =========================================================
 # தாவல் 4: தமிழ்ச்சொல் சுட்டி, அகராதி, அகரவரிசைப்படுத்தல்
@@ -1117,10 +921,10 @@ with tab_research:
 # தாவல் 6: வழிகாட்டி
 # =========================================================
 with tab_guide:
-    st.subheader("பயன்பாட்டு வழிகாட்டி – இனம் 3.5")
+    st.subheader("பயன்பாட்டு வழிகாட்டி – இனம் 3.6")
     st.markdown("""
 - **அலுவல் ஆவணம் (மாதிரி கோப்பு வடிவமைப்பு):** அரசுச் சுற்றறிக்கை (PDF), அரசாணை, குறிப்பாணை போன்ற பல பக்க கோப்புகளைப் பதிவேற்றி, உள்ளே தரவேண்டிய குறிப்புகளையும் பார்வை/பெறுநர் விவரங்களையும் உள்ளிட்டுத் தமிழிலோ ஆங்கிலத்திலோ புதிய **Word (.docx)** ஆவணமாகப் பெறலாம்.
 - **மொழித்திருத்தம்:** சொற்பிழை, மயங்கொலிப் பிழை, வல்லினம் மிகும் சந்திப்பிழை ஆகியவற்றை API இல்லாமலேயே உடனடியாகத் திருத்தலாம்.
 - **தட்டச்சு & குரல்:** பேசும்போதே உடனுக்குடன் ஒருங்குறியில் தட்டச்சாகும் **குரல் தட்டச்சுப் பலகை**, குரல் செய்தியைச் சுற்றறிக்கை / பரப்புரை அறிக்கை / அரசு அறிக்கை வடிவங்களில் **Word (.docx)** ஆவணமாக உருவாக்கும் வசதி, `.webm`/`.mp3`/`.wav` ஒலிக்கோப்பு மாற்றம் ஆகியவற்றைப் பயன்படுத்தலாம்.
-- **சொல், அகராதி & ஆய்வுக் கருவிகள்:** தமிழ்ச்சொல் சுட்டி, தமிழ்-ஆங்கில அலுவல் அகராதி, அகர வரிசைப்படுத்தம், சொல்லடைவு (Indexing), துணைநூற்பட்டியல் (Bibliography), எண் ↔ தமிழ் எழுத்து மாற்றி ஆகியவை இடம்பெற்றுள்ளன.
+- **சொல், அகராதி, ஆய்வுக் கருவிகள்:** தமிழ்ச்சொல் சுட்டி, தமிழ்-ஆங்கில அலுவல் அகராதி, அகர வரிசைப்படுத்தம், சொல்லடைவு (Indexing), துணைநூற்பட்டியல் (Bibliography), எண் ↔ தமிழ் எழுத்து மாற்றி ஆகியவை இடம்பெற்றுள்ளன.
 """)
