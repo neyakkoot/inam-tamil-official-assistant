@@ -1,5 +1,19 @@
-import re
+"""
+app.py – இனம் தமிழ் அலுவல் உதவி (பதிப்பு 4.0)
+
+முக்கிய மேம்பாடுகள்:
+- IndentationError சரிசெய்யப்பட்டது
+- import re சேர்க்கப்பட்டது
+- ai_clicked → API இல்லாமல் offline fallback
+- basic_clicked → fuzzy பரிந்துரைகள்
+- document_edit → session_state sync
+- MAX_UPLOAD_MB = 10
+- st.html() CSS (Streamlit 1.46+)
+- Noto Sans Tamil font import
+"""
+
 import os
+import re
 import html as _html
 from pathlib import Path
 
@@ -44,7 +58,7 @@ st.set_page_config(
 MAX_UPLOAD_MB = 10
 
 # =========================================================
-# CSS – Deep Green · Ivory · Muted Gold
+# CSS
 # =========================================================
 st.html("""
 <style>
@@ -184,7 +198,7 @@ small, .stCaption { color: var(--inam-muted); }
 """)
 
 # =========================================================
-# Session state initialization (ஒரே இடத்தில்)
+# Session state initialization
 # =========================================================
 _DEFAULT_STATE = {
     "run_id": 0,
@@ -210,7 +224,6 @@ def _clear_text_results():
 
 
 def _check_upload_size(file_obj, label="கோப்பு"):
-    """கோப்பு அளவு வரம்பைச் சரிபார்க்கவும். True என்றால் தொடரலாம்."""
     if file_obj is None:
         return True
     size_mb = getattr(file_obj, "size", 0) / (1024 * 1024)
@@ -223,10 +236,9 @@ def _check_upload_size(file_obj, label="கோப்பு"):
 
 
 # =========================================================
-# குரல் தட்டச்சுப் பலகை (iframe)
+# குரல் தட்டச்சுப் பலகை
 # =========================================================
 def _render_live_voice_typing_board():
-    """பேசும்போதே உடனுக்குடன் தட்டச்சாகும் நவீன குரல் தட்டச்சுப் பலகை."""
     html_code = r"""
     <!DOCTYPE html>
     <html lang="ta">
@@ -310,7 +322,6 @@ def _render_live_voice_typing_board():
             <h3 class="board-title">குரல் தட்டச்சுப் பலகை (Live Voice Typing)</h3>
             <p class="board-sub">பேசுங்கள்... உடனுக்குடன் துல்லியமான ஒருங்குறி (Unicode) உரையாக மாறும்</p>
         </div>
-
         <div class="toolbar">
             <div class="lang-group">
                 <label for="langSelect">மொழி:</label>
@@ -323,12 +334,10 @@ def _render_live_voice_typing_board():
             </div>
             <div id="statusPill" class="status-pill">● தயார்</div>
         </div>
-
         <div class="editor-wrap">
             <button id="micBtn" class="mic-btn" onclick="toggleMic()" title="மைக் குறியீட்டை அழுத்திப் பேசத் தொடங்குங்கள்">🎙️</button>
             <textarea id="voiceText" oninput="syncManualEdit()" placeholder="இங்குள்ள மைக் குறியீட்டை அழுத்திப் பேசத் தொடங்குங்கள்..."></textarea>
         </div>
-
         <div class="footer-bar">
             <div class="counters">
                 சொற்கள்: <span id="wordCount">0</span> &nbsp;|&nbsp; எழுத்துக்கள்: <span id="charCount">0</span>
@@ -477,7 +486,6 @@ def _render_live_voice_typing_board():
     </body>
     </html>
     """
-    # Height 540 → footer/buttons வெட்டப்படாமல் இருக்கும்
     components.html(html_code, height=540, scrolling=True)
 
 
@@ -488,7 +496,6 @@ _APP_DIR = Path(__file__).resolve().parent
 
 
 def _resolve_stamp_path() -> Path | None:
-    """Configured stamp first, then the requested project path, then legacy fallback."""
     configured = os.getenv("INAM_STAMP_PATH", "").strip()
     candidates = []
     if configured:
@@ -513,7 +520,7 @@ with _header_logo:
         st.image(str(_stamp_path), width=124)
 with _header_title:
     st.title("📝 இனம் – தமிழ் அலுவல் உதவி")
-    st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 3.6.0")
+    st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 4.0.0")
 
 st.info(
     "மாதிரி அரசு/அலுவல் PDF, DOCX, TXT கோப்புகளைப் பதிவேற்றி அவற்றின் தன்மைக்கு ஏற்பப் புதிய ஆவணங்களை "
@@ -532,7 +539,7 @@ with st.sidebar:
 - நேரடிக் குரல் தட்டச்சுப் பலகை (Live Voice Typing)
 - தமிழ்த் தட்டச்சு விசைப்பலகை & ஒலிப்புத் தட்டச்சு
 - ஒருங்குறி எழுத்துரு & குறியேற்ற மாற்றி
-- சொற்பிழை & சந்திப்பிழை திருத்தி
+- சொற்பிழை & சந்திப்பிழை திருத்தி (TamilSandhi 20 விதிகள்)
 - தமிழ்ச்சொல் சுட்டி & தமிழ்-ஆங்கில அகராதி
 - அகரவரிசைப்படுத்தம் & சொல்லடைவு
 - துணைநூற்பட்டியல் & எண் ↔ எழுத்து மாற்றி
@@ -696,7 +703,6 @@ with tab_docs:
             height=360,
             key=f"doc_edit_{drid}",
         )
-        # பயனர் திருத்தியதை session_state-இல் ஒப்படைக்கவும்
         st.session_state["doc"] = document_edit
         d_col1, d_col2, d_col3 = st.columns(3)
         d_col1.download_button(
@@ -740,7 +746,6 @@ with tab_docs:
                 basic_ref, basic_subject, basic_body, basic_place, basic_sign,
             )
             st.session_state["doc_run_id"] += 1
-            # st.rerun() தேவையில்லை – அடுத்த render-இல் doc காட்டப்படும்
 
 # =========================================================
 # தாவல் 2: மொழித்திருத்தம்
@@ -758,11 +763,7 @@ with tab_text:
     basic_clicked = c1.button("எழுத்து / சொல் திருத்தம்", type="primary", use_container_width=True)
     sandhi_clicked = c2.button("சந்திப்பிழை திருத்தம்", use_container_width=True)
     official_clicked = c3.button("அலுவல் மொழிநடை", use_container_width=True)
-    ai_clicked = c4.button(
-        "கலப்பின AI திருத்தம்",
-        disabled=not ai_is_configured(),
-        use_container_width=True,
-    )
+    ai_clicked = c4.button("கலப்பின AI திருத்தம்", use_container_width=True)
     audit_clicked = c5.button("முழுத் தமிழ் ஆய்வு", use_container_width=True)
 
     if c6.button("அழி", use_container_width=True):
@@ -771,37 +772,34 @@ with tab_text:
         st.rerun()
 
     if basic_clicked:
-    _clear_text_results()
-    if source.strip():
-        corrected, findings = correct_text(source)
-        # check_sandhi() இனி correct_text()-இல் உள்ளேயே அழைக்கப்படுகிறது
-        # (TamilSandhi 20 விதிகள் + fallback)
+        _clear_text_results()
+        if source.strip():
+            corrected, findings = correct_text(source)
 
-        # Fuzzy பரிந்துரைகளைச் சேர் (தானாக மாற்றாமல்)
-        if not findings:
-            from inam.corrector import suggest_word_corrections
-            for word in re.findall(r"[\u0B80-\u0BFF]+", corrected):
-                if len(word) >= 4:
-                    sugg = suggest_word_corrections(word, limit=2, score_cutoff=80)
-                    for s in sugg:
-                        if s["word"] != word:
-                            findings.append({
-                                "category": "அகராதி பரிந்துரை",
-                                "original": word,
-                                "suggestion": s["word"],
-                                "reason": f"நெருக்கமான சொல் (நம்பிக்கை: {s['score']}%) – பொருளைப் பார்த்து உறுதிப்படுத்தவும்.",
-                            })
+            if not findings:
+                from inam.corrector import suggest_word_corrections
+                for word in re.findall(r"[\u0B80-\u0BFF]+", corrected):
+                    if len(word) >= 4:
+                        sugg = suggest_word_corrections(word, limit=2, score_cutoff=80)
+                        for s in sugg:
+                            if s["word"] != word:
+                                findings.append({
+                                    "category": "அகராதி பரிந்துரை",
+                                    "original": word,
+                                    "suggestion": s["word"],
+                                    "reason": f"நெருக்கமான சொல் (நம்பிக்கை: {s['score']}%) – பொருளைப் பார்த்து உறுதிப்படுத்தவும்.",
+                                })
 
-        st.session_state["run_id"] += 1
-        st.session_state.update(
-            source=source,
-            corrected=corrected,
-            findings=findings,
-            official=None,
-            style_notes=[],
-        )
-    else:
-        st.warning("முதலில் திருத்த வேண்டிய உரையை உள்ளிடவும்.")
+            st.session_state["run_id"] += 1
+            st.session_state.update(
+                source=source,
+                corrected=corrected,
+                findings=findings,
+                official=None,
+                style_notes=[],
+            )
+        else:
+            st.warning("முதலில் திருத்த வேண்டிய உரையை உள்ளிடவும்.")
 
     if sandhi_clicked:
         _clear_text_results()
@@ -845,10 +843,8 @@ with tab_text:
             st.warning("முதலில் மாற்ற வேண்டிய உரையை உள்ளிடவும்.")
 
     if audit_clicked:
-        # ஆய்வு முடிவுகளை மட்டும் சேமிக்கவும்; ஏற்கெனவே உள்ள corrected-ஐ மேலெழுத வேண்டாம்
         if source.strip():
             audit_items = analyze_tamil_text(source)
-            # corrected இல்லாவிட்டால் மட்டும் rule_corrected-ஐ உருவாக்கவும்
             if "corrected" not in st.session_state:
                 rule_corrected, rule_findings = correct_text(source)
                 st.session_state.update(
@@ -870,30 +866,9 @@ with tab_text:
         else:
             rule_corrected, rule_findings = correct_text(source)
             rule_corrected, _ = check_sandhi(rule_corrected)
-            try:
-                with st.spinner("Gemini AI விரைவு ஆய்வு நடைபெறுகிறது... (காலவரம்பு: 12 விநாடிகள்)"):
-                    improved, ai_suggestions = improve_with_ai_detailed(rule_corrected, rule_findings)
-                seen_originals = {r.get("original") for r in rule_findings}
-                combined_findings = rule_findings + [
-                    s for s in ai_suggestions if s.get("original") not in seen_originals
-                ]
-                if not combined_findings:
-                    combined_findings = [{
-                        "category": "Gemini AI ஆய்வு",
-                        "original": "உள்ளீட்டு உரை",
-                        "suggestion": "உரை செம்மைப்படுத்தப்பட்டது",
-                        "reason": "எழுத்து, மயங்கொலி, சந்தி மற்றும் அலுவல் மொழிநடை சரிபார்க்கப்பட்டது.",
-                    }]
-                st.session_state["run_id"] += 1
-                st.session_state.update(
-                    source=source,
-                    corrected=improved,
-                    findings=combined_findings,
-                    official=None,
-                    style_notes=[],
-                )
-            except Exception:
-                st.info("Gemini AI வழங்கி அதிகப் பயன்பாட்டில் உள்ளதால் உள்ளூர் திருத்த முடிவுகள் வழங்கப்பட்டுள்ளன.")
+
+            if not ai_is_configured():
+                st.info("Gemini API Key இல்லை – உள்ளூர் விதிமுறைத் திருத்தம் மட்டும் வழங்கப்பட்டுள்ளது.")
                 st.session_state["run_id"] += 1
                 st.session_state.update(
                     source=source,
@@ -902,6 +877,39 @@ with tab_text:
                     official=None,
                     style_notes=[],
                 )
+            else:
+                try:
+                    with st.spinner("Gemini AI விரைவு ஆய்வு நடைபெறுகிறது... (காலவரம்பு: 12 விநாடிகள்)"):
+                        improved, ai_suggestions = improve_with_ai_detailed(rule_corrected, rule_findings)
+                    seen_originals = {r.get("original") for r in rule_findings}
+                    combined_findings = rule_findings + [
+                        s for s in ai_suggestions if s.get("original") not in seen_originals
+                    ]
+                    if not combined_findings:
+                        combined_findings = [{
+                            "category": "Gemini AI ஆய்வு",
+                            "original": "உள்ளீட்டு உரை",
+                            "suggestion": "உரை செம்மைப்படுத்தப்பட்டது",
+                            "reason": "எழுத்து, மயங்கொலி, சந்தி மற்றும் அலுவல் மொழிநடை சரிபார்க்கப்பட்டது.",
+                        }]
+                    st.session_state["run_id"] += 1
+                    st.session_state.update(
+                        source=source,
+                        corrected=improved,
+                        findings=combined_findings,
+                        official=None,
+                        style_notes=[],
+                    )
+                except Exception as exc:
+                    st.info(f"Gemini AI வழங்கி பிழை – உள்ளூர் திருத்தம்: {exc}")
+                    st.session_state["run_id"] += 1
+                    st.session_state.update(
+                        source=source,
+                        corrected=rule_corrected,
+                        findings=rule_findings,
+                        official=None,
+                        style_notes=[],
+                    )
 
     if "corrected" in st.session_state:
         rid = st.session_state["run_id"]
@@ -1023,7 +1031,6 @@ with tab_typing:
         "🔤 ஒருங்குறி எழுத்துருக்கள்",
     ])
 
-    # ---- 3A: குரல் தட்டச்சு & ஆவணம் ----
     with t_sub_stt:
         _render_live_voice_typing_board()
 
@@ -1035,7 +1042,6 @@ with tab_typing:
             "Word (.docx) கோப்பாகப் பெறலாம்."
         )
 
-        # key="voice_doc_source" – session_state-இல் sync
         voice_raw_input = st.text_area(
             "குரல் வழித் தட்டச்சு செய்த செய்தி / குறிப்புகள்",
             height=140,
@@ -1151,7 +1157,6 @@ with tab_typing:
                 except Exception as exc:
                     st.error(f"ஒலியை மாற்ற முடியவில்லை: {exc}")
 
-    # ---- 3B: ஒலிப்பு & விசைப்பலகை ----
     with t_sub1:
         st.subheader("ஒலிப்புத் தட்டச்சுக் கருவி (Phonetic Transliteration)")
         phonetic_in = st.text_input(
@@ -1194,10 +1199,8 @@ with tab_typing:
         if k3.button("முழுவதும் அழி", use_container_width=True):
             st.session_state["kbd_buffer"] = ""
 
-        # key="kbd_buffer" – session_state-உடன் நேரடி sync (value= தேவையில்லை)
         st.text_area("விசைப்பலகை உரைப் பெட்டி", key="kbd_buffer", height=120)
 
-    # ---- 3C: குறியேற்ற மாற்றி ----
     with t_sub2:
         st.subheader("குறியேற்ற மாற்றி (Encoding Converter)")
         enc_mode = st.selectbox(
@@ -1221,7 +1224,6 @@ with tab_typing:
             else:
                 st.warning("உரையை உள்ளிடவும்.")
 
-    # ---- 3D: ஒருங்குறி எழுத்துருக்கள் ----
     with t_sub3:
         st.subheader("ஒருங்குறி எழுத்துருக்கள் (Unicode Fonts Preview & Guide)")
         selected_font = st.selectbox(
@@ -1399,10 +1401,10 @@ with tab_research:
 # தாவல் 6: வழிகாட்டி
 # =========================================================
 with tab_guide:
-    st.subheader("பயன்பாட்டு வழிகாட்டி – இனம் 3.6")
+    st.subheader("பயன்பாட்டு வழிகாட்டி – இனம் 4.0")
     st.markdown("""
 - **அலுவல் ஆவணம் (மாதிரி கோப்பு வடிவமைப்பு):** அரசுச் சுற்றறிக்கை (PDF), அரசாணை, குறிப்பாணை போன்ற பல பக்க கோப்புகளைப் பதிவேற்றி, உள்ளே தரவேண்டிய குறிப்புகளையும் பார்வை/பெறுநர் விவரங்களையும் உள்ளிட்டுத் தமிழிலோ ஆங்கிலத்திலோ புதிய **Word (.docx)** ஆவணமாகப் பெறலாம்.
-- **மொழித்திருத்தம்:** சொற்பிழை, மயங்கொலிப் பிழை, வல்லினம் மிகும் சந்திப்பிழை ஆகியவற்றை API இல்லாமலேயே உடனடியாகத் திருத்தலாம்.
+- **மொழித்திருத்தம்:** சொற்பிழை, மயங்கொலிப் பிழை, வல்லினம் மிகும் சந்திப்பிழை (TamilSandhi 20 விதிகள்) ஆகியவற்றை API இல்லாமலேயே உடனடியாகத் திருத்தலாம்.
 - **தட்டச்சு & குரல்:** பேசும்போதே உடனுக்குடன் ஒருங்குறியில் தட்டச்சாகும் **குரல் தட்டச்சுப் பலகை**, குரல் செய்தியைச் சுற்றறிக்கை / பரப்புரை அறிக்கை / அரசு அறிக்கை வடிவங்களில் **Word (.docx)** ஆவணமாக உருவாக்கும் வசதி, `.webm`/`.mp3`/`.wav` ஒலிக்கோப்பு மாற்றம் ஆகியவற்றைப் பயன்படுத்தலாம்.
 - **சொல், அகராதி & ஆய்வுக் கருவிகள்:** தமிழ்ச்சொல் சுட்டி, தமிழ்-ஆங்கில அலுவல் அகராதி, அகர வரிசைப்படுத்தம், சொல்லடைவு (Indexing), துணைநூற்பட்டியல் (Bibliography), எண் ↔ தமிழ் எழுத்து மாற்றி ஆகியவை இடம்பெற்றுள்ளன.
 - **கோப்பு அளவு வரம்பு:** பதிவேற்றப்படும் ஒவ்வொரு கோப்பும் அதிகபட்சம் **10MB** மட்டுமே.
