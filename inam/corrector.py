@@ -1,7 +1,16 @@
 """
-inam/corrector.py – பதிப்பு 4.0
-தமிழ் உரைத் திருத்தம் – TamilSandhi 20 விதிகள் + Mayangoli mT5 (optional) +
-சொற்களஞ்சியம் + உருபனியல் + அலுவல் மொழிநடை + விரிவான ஆய்வு.
+inam/corrector.py – பதிப்பு 4.1
+தமிழ் உரைத் திருத்தம்:
+- TamilSandhi 20 விதிகள் (12 வல்லினம் சேர்ப்பு + 8 நீக்குதல்)
+- Mayangoli mT5 சூழல் சார்ந்த திருத்தம் (optional)
+- சொற்களஞ்சியம் + உருபனியல் + அலுவல் மொழிநடை
+- விரிவான மொழி ஆய்வு
+
+பிழை தீர்வு (4.1):
+- None / non-str return பாதுகாப்பு (TypeError நீக்கம்)
+- ஒவ்வொரு படியிலும் isinstance(..., str) சரிபார்ப்பு
+- _apply_sandhi() None-ஐத் திருப்பினால் மூல உரையைப் பாதுகாக்கும்
+- re.sub-க்கு முன் result நிச்சயம் str என உறுதிப்படுத்தல்
 """
 
 from __future__ import annotations
@@ -10,15 +19,17 @@ import re
 import unicodedata
 from functools import lru_cache
 
+
 # ===========================================================================
 # 1. TamilSandhi – வெளிப்புற தொகுப்பு (12 சேர்ப்பு + 8 நீக்குதல்)
 # ===========================================================================
 try:
     from tamilsandhi import check_sandhi as _tamilsandhi_check
     _TAMILSANDHI_AVAILABLE = True
-except ImportError:
+except Exception:
     _TAMILSANDHI_AVAILABLE = False
     _tamilsandhi_check = None
+
 
 # ===========================================================================
 # 2. TamilMayangoliSpell – mT5 மாதிரி (optional)
@@ -46,12 +57,17 @@ def _load_mayangoli_model():
 
 
 def mayangoli_correct(text: str) -> tuple[str, list[dict]]:
+    """சூழல் சார்ந்த மயங்கொலி திருத்தம் (mT5)."""
+    if not isinstance(text, str) or not text.strip():
+        return (text if isinstance(text, str) else ""), []
     model = _load_mayangoli_model()
-    if model is None or not text.strip():
+    if model is None:
         return text, []
     try:
         result = model(text, do_sample=False)
-        corrected = result[0]["generated_text"].strip()
+        if not result or not isinstance(result, list):
+            return text, []
+        corrected = (result[0].get("generated_text") or "").strip()
         if corrected and corrected != text:
             return corrected, [{
                 "category": "மயங்கொலி திருத்தம் (mT5)",
@@ -161,33 +177,60 @@ SANDHI_PATTERNS_FALLBACK: list[tuple[str, object, str]] = [
 
 
 def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
+    """
+    TamilSandhi தொகுப்பு இருந்தால் அதைப் பயன்படுத்து (20 விதிகள்).
+    None / non-str return ஆனால் மூல உரையைப் பாதுகாக்கும்.
+    """
+    if not isinstance(text, str):
+        text = "" if text is None else str(text)
+
     findings: list[dict] = []
+
     if _TAMILSANDHI_AVAILABLE and _tamilsandhi_check is not None:
         try:
-            corrected, notes = _tamilsandhi_check(text)
-            if corrected != text:
+            ts_result = _tamilsandhi_check(text)
+            # tamilsandhi பதிப்புகள் (str, list) அல்லது str திருப்பலாம்
+            if isinstance(ts_result, tuple) and len(ts_result) >= 1:
+                corrected = ts_result[0]
+            elif isinstance(ts_result, str):
+                corrected = ts_result
+            else:
+                corrected = None
+
+            if isinstance(corrected, str) and corrected != text:
                 findings.append({
                     "category": "சந்திப் பிழை (TamilSandhi – 20 விதிகள்)",
                     "original": text[:120],
                     "suggestion": corrected[:120],
                     "reason": "தொல்காப்பியம்/நன்னூல் அடிப்படையிலான 12 வல்லினம் சேர்ப்பு + 8 நீக்குதல் விதிகள்.",
                 })
-            return corrected, findings
+                return corrected, findings
+            elif isinstance(corrected, str):
+                # மாற்றம் இல்லை → fallback-ஐயும் முயற்சிக்கலாம்
+                return corrected, findings
         except Exception:
             pass
+
+    # Fallback – உள்ளூர் 4 விதிகள்
     result = text
     for pattern, repl_fn, reason in SANDHI_PATTERNS_FALLBACK:
-        for m in list(re.finditer(pattern, result)):
-            orig_phrase = m.group(0)
-            new_phrase = repl_fn(m)
-            if orig_phrase != new_phrase:
-                findings.append({
-                    "category": "சந்திப் பிழை (உள்ளூர் விதிகள்)",
-                    "original": orig_phrase,
-                    "suggestion": new_phrase,
-                    "reason": reason,
-                })
-        result = re.sub(pattern, repl_fn, result)
+        try:
+            matches = list(re.finditer(pattern, result))
+            for m in matches:
+                orig_phrase = m.group(0)
+                new_phrase = repl_fn(m)
+                if isinstance(new_phrase, str) and orig_phrase != new_phrase:
+                    findings.append({
+                        "category": "சந்திப் பிழை (உள்ளூர் விதிகள்)",
+                        "original": orig_phrase,
+                        "suggestion": new_phrase,
+                        "reason": reason,
+                    })
+            result = re.sub(pattern, repl_fn, result)
+        except Exception:
+            continue
+    if not isinstance(result, str):
+        result = text
     return result, findings
 
 
@@ -207,9 +250,16 @@ OFFICIAL_STYLE_RULES: list[tuple[str, str, str]] = [
 
 
 # ===========================================================================
-# Internal pipeline
+# Internal pipeline – அனைத்தும் str உறுதிப்படுத்தல்
 # ===========================================================================
+def _ensure_str(value) -> str:
+    if isinstance(value, str):
+        return value
+    return "" if value is None else str(value)
+
+
 def _apply_lexicon(text: str) -> tuple[str, list[dict]]:
+    text = _ensure_str(text)
     findings: list[dict] = []
 
     def replace_token(match: re.Match) -> str:
@@ -226,29 +276,37 @@ def _apply_lexicon(text: str) -> tuple[str, list[dict]]:
                 return corrected
         return word
 
-    result = re.sub(r"[\u0B80-\u0BFF]+", replace_token, text)
-    return result, findings
+    try:
+        result = re.sub(r"[\u0B80-\u0BFF]+", replace_token, text)
+    except Exception:
+        result = text
+    return _ensure_str(result), findings
 
 
 def _apply_morphology(text: str) -> tuple[str, list[dict]]:
+    text = _ensure_str(text)
     result = text
     findings: list[dict] = []
     for pattern, repl, reason in MORPHOLOGICAL_SUFFIX_RULES:
-        for m in re.finditer(pattern, result):
-            orig_word = m.group(0)
-            new_word = re.sub(pattern, repl, orig_word)
-            if orig_word != new_word:
-                findings.append({
-                    "category": "உருபனியல் / விகுதிப் பகுப்பாய்வு",
-                    "original": orig_word,
-                    "suggestion": new_word,
-                    "reason": reason,
-                })
-        result = re.sub(pattern, repl, result)
-    return result, findings
+        try:
+            for m in re.finditer(pattern, result):
+                orig_word = m.group(0)
+                new_word = re.sub(pattern, repl, orig_word)
+                if orig_word != new_word:
+                    findings.append({
+                        "category": "உருபனியல் / விகுதிப் பகுப்பாய்வு",
+                        "original": orig_word,
+                        "suggestion": new_word,
+                        "reason": reason,
+                    })
+            result = re.sub(pattern, repl, result)
+        except Exception:
+            continue
+    return _ensure_str(result), findings
 
 
 def _apply_phrases(text: str, rules, category: str) -> tuple[str, list[dict]]:
+    text = _ensure_str(text)
     result = text
     findings: list[dict] = []
     for old, new, reason in rules:
@@ -260,7 +318,7 @@ def _apply_phrases(text: str, rules, category: str) -> tuple[str, list[dict]]:
                 "suggestion": new,
                 "reason": reason,
             })
-    return result, findings
+    return _ensure_str(result), findings
 
 
 # ===========================================================================
@@ -277,12 +335,12 @@ def _load_optional_fuzzy_backend():
     try:
         from rapidfuzz import process, fuzz
         return process, fuzz
-    except ImportError:
+    except Exception:
         return None
 
 
 def suggest_word_corrections(word: str, limit: int = 5, score_cutoff: int = 72) -> list[dict]:
-    word = normalize_tamil_text(word.strip())
+    word = normalize_tamil_text(_ensure_str(word).strip())
     if not word or not re.fullmatch(r"[\u0B80-\u0BFF]+", word):
         return []
     try:
@@ -295,8 +353,11 @@ def suggest_word_corrections(word: str, limit: int = 5, score_cutoff: int = 72) 
     backend = _load_optional_fuzzy_backend()
     if backend:
         process, fuzz = backend
-        matches = process.extract(word, vocabulary, scorer=fuzz.WRatio, limit=limit, score_cutoff=score_cutoff)
-        return [{"word": candidate, "score": round(float(score), 1)} for candidate, score, _ in matches]
+        try:
+            matches = process.extract(word, vocabulary, scorer=fuzz.WRatio, limit=limit, score_cutoff=score_cutoff)
+            return [{"word": candidate, "score": round(float(score), 1)} for candidate, score, _ in matches]
+        except Exception:
+            pass
 
     def distance(a: str, b: str) -> int:
         previous = list(range(len(b) + 1))
@@ -316,26 +377,53 @@ def suggest_word_corrections(word: str, limit: int = 5, score_cutoff: int = 72) 
 
 
 def correct_text(text: str) -> tuple[str, list[dict]]:
+    """
+    தீர்மானிக்கக்கூடிய உயர்-நம்பிக்கை விதிகளைப் பயன்படுத்து.
+    ஒவ்வொரு படியிலும் result நிச்சயம் str என உறுதிப்படுத்தப்படுகிறது.
+    """
+    # 0. Input safety
+    if text is None:
+        text = ""
+    if not isinstance(text, str):
+        text = str(text)
     text = normalize_tamil_text(text)
     findings: list[dict] = []
 
+    # 1. Lexicon
     result, lex_findings = _apply_lexicon(text)
+    result = _ensure_str(result)
     findings.extend(lex_findings)
 
+    # 2. Morphology
     result, morph_findings = _apply_morphology(result)
+    result = _ensure_str(result)
     findings.extend(morph_findings)
 
+    # 3. Phrases
     result, phrase_findings = _apply_phrases(result, PHRASE_RULES, "சொற்றொடர் / சொல் இணைப்பு")
+    result = _ensure_str(result)
     findings.extend(phrase_findings)
 
+    # 4. Sandhi – TamilSandhi (20 விதிகள்) அல்லது fallback
     result, sandhi_findings = _apply_sandhi(result)
+    result = _ensure_str(result)
     findings.extend(sandhi_findings)
 
+    # 5. Mayangoli – mT5 (optional)
     if _MAYANGOLI_AVAILABLE:
-        result, maya_findings = mayangoli_correct(result)
-        findings.extend(maya_findings)
+        try:
+            result, maya_findings = mayangoli_correct(result)
+            result = _ensure_str(result)
+            findings.extend(maya_findings)
+        except Exception:
+            result = _ensure_str(result)
 
-    normalized = re.sub(r"[ \t]{2,}", " ", result)
+    # 6. Whitespace – result நிச்சயம் str
+    result = _ensure_str(result)
+    try:
+        normalized = re.sub(r"[ \t]{2,}", " ", result)
+    except Exception:
+        normalized = result
     if normalized != result:
         findings.append({
             "category": "இடைவெளி சீரமைப்பு",
@@ -345,7 +433,12 @@ def correct_text(text: str) -> tuple[str, list[dict]]:
         })
         result = normalized
 
-    punct_fixed = re.sub(r"\s+([,.;:!?])", r"\1", result)
+    # 7. Punctuation
+    result = _ensure_str(result)
+    try:
+        punct_fixed = re.sub(r"\s+([,.;:!?])", r"\1", result)
+    except Exception:
+        punct_fixed = result
     if punct_fixed != result:
         findings.append({
             "category": "நிறுத்தற்குறி சீரமைப்பு",
@@ -355,11 +448,13 @@ def correct_text(text: str) -> tuple[str, list[dict]]:
         })
         result = punct_fixed
 
-    return result, findings
+    return _ensure_str(result), findings
 
 
 def convert_to_official_style(text: str) -> tuple[str, list[str]]:
+    text = _ensure_str(text)
     result, findings = _apply_phrases(text, OFFICIAL_STYLE_RULES, "அலுவல் மொழிநடை")
+    result = _ensure_str(result)
 
     if not findings:
         findings = [{
@@ -377,14 +472,24 @@ def convert_to_official_style(text: str) -> tuple[str, list[str]]:
 
 
 def analyze_tamil_text(text: str) -> list[dict]:
+    """
+    Conservative spelling/grammar/style diagnostics.
+    IMPORTANT: correct_text()-ஐ உள்ளே அழைக்காது (இரட்டிப்பு நீக்கம்).
+    """
+    if text is None:
+        return []
+    if not isinstance(text, str):
+        text = str(text)
     text = normalize_tamil_text(text)
     findings: list[dict] = []
     if not text.strip():
         return findings
 
+    # 1. Known orthographic corrections (lexicon only)
     _, known = _apply_lexicon(text)
     findings.extend(known)
 
+    # 2. Consecutive duplicate words
     for match in re.finditer(r"([\u0B80-\u0BFF]+)\s+\1", text):
         word = match.group(1)
         findings.append({
@@ -394,6 +499,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
             "reason": "அடுத்தடுத்து ஒரே சொல் இருமுறை வந்துள்ளது. ஒன்றை நீக்கிப் பார்க்கவும்.",
         })
 
+    # 3. Conservative agreement warnings
     agreement_patterns = [
         (r"அவர்\s+[^.!?\n]{0,45}?(?:வந்தான்|சென்றான்|செய்தான்|கூறினான்)",
          "அவர் … வந்தார் / சென்றார் / செய்தார் / கூறினார்",
@@ -411,6 +517,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
                 "reason": reason + " இது தானியங்கி திருத்தம் அல்ல; சூழலைப் பார்த்து உறுதிப்படுத்தவும்.",
             })
 
+    # 4. Repeated punctuation & spacing
     for match in re.finditer(r"([,;:!?。])\1+", text):
         findings.append({
             "category": "நிறுத்தற்குறி",
@@ -427,6 +534,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
             "reason": "நிறுத்தற்குறிக்கு முன் உள்ள தேவையற்ற இடைவெளியை நீக்கலாம்.",
         })
 
+    # 5. Dictionary-based word suggestions
     tamil_words = re.findall(r"[\u0B80-\u0BFF]+", text)
     try:
         from inam.tamil_tools import TAMIL_DICTIONARY
@@ -444,6 +552,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
                     "reason": "இந்தச் சொல் அகராதியில் நேரடியாகக் கிடைக்கவில்லை. நெருக்கமான சொற்கள் மட்டும் பரிந்துரைக்கப்படுகின்றன.",
                 })
 
+    # 6. Deduplicate
     unique: list[dict] = []
     seen = set()
     for item in findings:
