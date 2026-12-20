@@ -39,10 +39,152 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-html, body, [class*="css"] {
+/* =====================================================
+   INAM – Advanced Tamil Office Assistant UI Theme
+   Palette: Deep Green · Ivory · Muted Gold
+   ===================================================== */
+:root {
+    --inam-green: #174b3a;
+    --inam-green-2: #21634c;
+    --inam-gold: #c59a45;
+    --inam-ink: #24332d;
+    --inam-muted: #68766f;
+    --inam-paper: #f6f8f5;
+    --inam-line: #dce6df;
+}
+html, body, [class*="css"], button, input, textarea {
     font-family: "Marutham", "Noto Sans Tamil", "Latha", sans-serif;
 }
-.block-container { max-width: 1200px; padding-top: 1.5rem; }
+.stApp {
+    background: linear-gradient(180deg, #f4f7f3 0%, #fbfcfa 42%, #f5f7f4 100%);
+    color: var(--inam-ink);
+}
+.block-container {
+    max-width: 1320px;
+    padding-top: 1.35rem;
+    padding-bottom: 3rem;
+}
+/* Header and page hierarchy */
+.block-container h1, .block-container h2, .block-container h3 {
+    color: var(--inam-green);
+    letter-spacing: -0.25px;
+}
+.block-container h1 { font-weight: 800; line-height: 1.35; }
+.block-container h2, .block-container h3 { font-weight: 750; }
+.block-container p, .block-container li { line-height: 1.75; }
+.block-container [data-testid="stCaptionContainer"] { color: var(--inam-muted); }
+/* Intro information panel */
+div[data-testid="stAlert"] {
+    border: 1px solid #d7e6dc;
+    border-left: 5px solid var(--inam-green-2);
+    border-radius: 15px;
+    background: #edf5ef;
+    box-shadow: 0 5px 18px rgba(23, 75, 58, .045);
+    padding: .9rem 1.1rem;
+}
+/* Navigation tabs */
+div[data-testid="stTabs"] [data-baseweb="tab-list"] {
+    gap: 7px;
+    padding: 7px;
+    border: 1px solid var(--inam-line);
+    border-radius: 15px;
+    background: rgba(255,255,255,.88);
+    box-shadow: 0 5px 18px rgba(25, 55, 40, .045);
+    flex-wrap: wrap;
+}
+div[data-testid="stTabs"] button[role="tab"] {
+    min-height: 43px;
+    padding: 8px 15px;
+    border-radius: 10px;
+    color: #43564b;
+    font-weight: 650;
+    transition: all .18s ease;
+}
+div[data-testid="stTabs"] button[role="tab"]:hover {
+    background: #edf4ef;
+    color: var(--inam-green);
+}
+div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+    color: white;
+    background: var(--inam-green);
+    box-shadow: 0 3px 9px rgba(23,75,58,.18);
+}
+div[data-testid="stTabs"] [data-baseweb="tab-highlight"] { background: var(--inam-gold); }
+/* Buttons */
+.stButton > button, .stDownloadButton > button {
+    border-radius: 10px;
+    min-height: 42px;
+    border: 1px solid #cbdacf;
+    font-weight: 650;
+    transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
+}
+.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
+    color: #fff;
+    background: var(--inam-green);
+    border-color: var(--inam-green);
+}
+.stButton > button:hover, .stDownloadButton > button:hover {
+    border-color: var(--inam-green-2);
+    box-shadow: 0 5px 13px rgba(23,75,58,.12);
+    transform: translateY(-1px);
+}
+/* Form controls */
+input, textarea, [data-baseweb="select"] > div {
+    border-radius: 10px !important;
+}
+div[data-testid="stTextInput"] input,
+div[data-testid="stTextArea"] textarea,
+div[data-testid="stNumberInput"] input {
+    border: 1px solid #cfdcd2;
+    background: #fff;
+}
+div[data-testid="stTextInput"] input:focus,
+div[data-testid="stTextArea"] textarea:focus {
+    border-color: var(--inam-green-2);
+    box-shadow: 0 0 0 2px rgba(33,99,76,.10);
+}
+/* Upload area */
+div[data-testid="stFileUploader"] section {
+    border: 1.5px dashed #a9c1b0;
+    border-radius: 14px;
+    background: #fbfdfb;
+    padding: 14px;
+}
+div[data-testid="stFileUploader"] section:hover {
+    border-color: var(--inam-green-2);
+    background: #f2f8f3;
+}
+/* Expanders and bordered containers */
+details, div[data-testid="stExpander"] {
+    border: 1px solid var(--inam-line) !important;
+    border-radius: 13px !important;
+    background: rgba(255,255,255,.9);
+    overflow: hidden;
+}
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border-color: var(--inam-line) !important;
+    border-radius: 15px !important;
+    background: rgba(255,255,255,.78);
+}
+/* Sidebar */
+section[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #edf4ef 0%, #f7f9f6 100%);
+    border-right: 1px solid #dce7df;
+}
+section[data-testid="stSidebar"] h2,
+section[data-testid="stSidebar"] h3 { color: var(--inam-green); }
+section[data-testid="stSidebar"] div[data-testid="stAlert"] { border-radius: 11px; }
+/* Tables, separators, and status text */
+div[data-testid="stDataFrame"], table { border-radius: 12px; overflow: hidden; }
+hr { border-color: #dce6df; margin: 1.35rem 0; }
+small, .stCaption { color: var(--inam-muted); }
+/* Responsive spacing */
+@media (max-width: 760px) {
+    .block-container { padding: .8rem .85rem 2rem; }
+    .block-container h1 { font-size: 1.65rem; }
+    div[data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 4px; }
+    div[data-testid="stTabs"] button[role="tab"] { padding: 7px 10px; font-size: .88rem; }
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -436,11 +578,11 @@ def _resolve_stamp_path() -> Path | None:
     return None
 
 
-_header_logo, _header_title = st.columns([1, 6], vertical_alignment="center")
+_header_logo, _header_title = st.columns([1.05, 6], vertical_alignment="center")
 with _header_logo:
     _stamp_path = _resolve_stamp_path()
     if _stamp_path is not None:
-        st.image(str(_stamp_path), width=112)
+        st.image(str(_stamp_path), width=124)
 with _header_title:
     st.title("📝 இனம் – தமிழ் அலுவல் உதவி")
     st.caption("Inam – Tamil Official Assistant & Language Workbench · Version 3.5.1")
