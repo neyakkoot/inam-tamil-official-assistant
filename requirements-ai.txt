@@ -1,0 +1,12 @@
+# Optional AI / retrieval stack.
+# Install only when you need transformers / sentence-transformers / chromadb:
+#   pip install -r requirements-ai.txt
+# Requires ~2–3 GB disk and ≥2 GB RAM. Not recommended on the free
+# Streamlit Community Cloud tier.
+
+-r requirements.txt
+
+transformers>=4.44,<5.0
+accelerate>=0.34
+sentence-transformers>=3.0
+chromadb>=0.5
