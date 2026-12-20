@@ -1,5 +1,6 @@
 import json
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -26,6 +27,35 @@ def load_dictionary() -> dict:
 
 
 TAMIL_DICTIONARY = load_dictionary()
+
+
+def normalize_tamil_unicode(text: str) -> str:
+    """Return NFC-normalized text; this does not perform spelling correction."""
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    return unicodedata.normalize("NFC", text)
+
+
+def tokenize_tamil(text: str, use_indic_nlp: bool = True) -> list[str]:
+    """Tokenize Tamil text, preferring Indic NLP and falling back safely."""
+    text = normalize_tamil_unicode(text)
+    if use_indic_nlp:
+        try:
+            from indicnlp.tokenize import indic_tokenize
+            return indic_tokenize.trivial_tokenize(text, lang="ta")
+        except ImportError:
+            pass
+    return re.findall(r"[\u0B80-\u0BFF]+|[A-Za-z0-9]+|[^\w\s]", text, flags=re.UNICODE)
+
+
+def transliterate_tanglish(text: str, topk: int = 5):
+    """Optional IndicXlit transliteration; returns None when unavailable."""
+    try:
+        from ai4bharat.transliteration import XlitEngine
+        engine = XlitEngine("ta", beam_width=max(1, min(int(topk), 10)))
+        return engine.translit_sentence(text, topk=topk)
+    except ImportError:
+        return None
 
 # ---------------------------------------------------------
 # 1. ஒலிப்புத் தட்டச்சு (Phonetic Transliteration)
@@ -143,9 +173,12 @@ TAM_MAP = {
 
 def _apply_legacy_to_unicode(text: str, mapping: dict) -> str:
     out = text
+    # நீளமான குறியீடுகளை முதலில் மாற்றல்
     for k in sorted(mapping.keys(), key=len, reverse=True):
         out = out.replace(k, mapping[k])
+    # கொம்பு எழுத்துகளை (ெ, ே, ை) உயிர்மெய் ஒழுங்கிற்கு மாற்றல்
     out = re.sub(r"([ெேை])([க-ஹ])", r"\2\1", out)
+    # ொ, ோ, ௌ இணைப்புச் சீரமைப்பு
     out = out.replace("ொ", "ொ").replace("ோ", "ோ").replace("ெள", "ௌ")
     return out
 
@@ -181,12 +214,25 @@ def convert_encoding(text: str, mode: str) -> str:
 
 
 # ---------------------------------------------------------
-# 3. சந்திப்பிழை திருத்தி (corrector.py-இன் துல்லியமான விதியை அழைக்கும்)
+# 3. சந்திப்பிழை திருத்தி (Sandhi Checker)
 # ---------------------------------------------------------
+SANDHI_RULES = [
+    (r"\b(அந்த|இந்த|எந்த)\s+([கசதப])", r"\1 \2்\2", "சுட்டெழுத்துப் பின் வல்லினம் மிகும் (எ.கா: அந்தக் கடிதம்)"),
+    (r"\b(மிக|மிகவும்)\s+([கசதப])", r"\1 \2்\2", "'மிக' என்னும் உரிச்சொல் பின் வல்லினம் மிகும்"),
+    (r"\b(தனி|புது|பொது)\s+([கசதப])", r"\1 \2்\2", "பண்புத்தொகை/நிலைமொழிப் பின் வல்லினம் மிகும்"),
+    (r"([அ-ஔக-ஹா-ௌ])க்கு\s+([கசதப])", r"\1க்கு \2்\2", "நான்காம் வேற்றுமை உருபு ('கு') பின் வல்லினம் மிகும்"),
+    (r"([அ-ஔக-ஹா-ௌ])ஐ\s+([கசதப])", r"\1ஐ \2்\2", "இரண்டாம் வேற்றுமை விரி ('ஐ') பின் வல்லினம் மிகும்"),
+    (r"\b(இங்கு|அங்கு|எங்கு|இனி)\s+([கசதப])", r"\1 \2்\2", "இடப்பெயர்/இடைச்சொல் பின் வல்லினம் மிகும்"),
+]
+
+
 def check_sandhi(text: str):
-    from inam.corrector import apply_sandhi_rules
-    corrected, findings = apply_sandhi_rules(text)
-    notes = [f"{f['original']} → {f['suggestion']} ({f['reason']})" for f in findings]
+    corrected = text
+    notes = []
+    for pattern, repl, desc in SANDHI_RULES:
+        if re.search(pattern, corrected):
+            corrected = re.sub(pattern, repl, corrected)
+            notes.append(desc)
     return corrected, list(dict.fromkeys(notes))
 
 
