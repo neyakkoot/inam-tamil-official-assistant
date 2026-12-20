@@ -1,18 +1,12 @@
 """
-inam/ai_assistant.py – பதிப்பு 4.2
-Ultra-fast Gemini integration with Template Structure Analysis & Offline Fallback.
-
-முக்கிய மேம்பாடுகள்:
-- DEFAULT_MODEL = "gemini-3.8-flash" (தற்போதைய நிலையான Flash மாதிரி)
-- FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
-                     "gemini-3.5-flash", "gemini-flash-latest")
-- 404 NOT_FOUND (நிறுத்தப்பட்ட மாதிரி) → உடனடி அடுத்த மாதிரிக்கு மாற்றம்
-- 429 RESOURCE_EXHAUSTED → quota பிழை, உடனடி offline fallback
-- generate_document_from_template: sample_bytes காலியாக இருந்தாலும் offline fallback
-- format_voice_to_document: "தானியங்கி" → auto-detect
-- transcribe_tamil_audio: MIME detection + filename fallback
-- _offline_template_fallback: public __all__-இல்
-- retrieve_mozhi_context: Chroma/LaBSE (optional) + lexical fallback
+inam/ai_assistant.py – பதிப்பு 4.3 (விரைவான இயக்கம்)
+அதிக நேரம் எடுப்பதற்கான காரணங்கள் நீக்கப்பட்டுள்ளன:
+- Timeout: 25s → 8s
+- ஒவ்வொரு மாதிரிக்கும் 1 முயற்சி மட்டும் (attempts=2 → 1)
+- thinking_budget=0 வெளிப்படையாக அமைக்கப்பட்டது
+- retrieve_mozhi_context() lru_cache
+- Fallback chain சுருக்கப்பட்டது: gemini-3.8-flash → gemini-flash-latest
+- preferred_models இல்லாமல் primary மட்டும் முயற்சி
 """
 
 from __future__ import annotations
@@ -22,38 +16,33 @@ import os
 import re
 import time
 from datetime import datetime
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
 
 # ===========================================================================
-# Configuration – தற்போதைய கிடைக்கக்கூடிய மாதிரிகள்
+# Configuration
 # ===========================================================================
 DEFAULT_MODEL = "gemini-3.8-flash"
 
-# Fallback வரிசை: நிலையான → alias → பாரம்பரியம் (404 ஐத் தவிர்க்க)
+# சுருக்கப்பட்ட fallback – 2 மாதிரிகள் மட்டும் (விரைவு)
 FALLBACK_MODELS = (
     "gemini-3.8-flash",
-    "gemini-3.7-flash",
-    "gemini-3.6-flash",
-    "gemini-3.5-flash",
     "gemini-flash-latest",
 )
 
-# நிறுத்தப்பட்ட / 404 தரக்கூடிய மாதிரிகள் – விரைவாகத் தவிர்க்க
 _DEPRECATED_MODELS = {
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-    "gemini-1.0-pro",
-    "gemini-pro",
-    "gemini-2.0-flash",
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
+    "gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.0-pro", "gemini-pro",
+    "gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-pro",
+    "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
 }
+
+# விரைவான timeout (milliseconds)
+_HTTP_TIMEOUT_MS = 8000  # 8 விநாடிகள்
 
 
 def _secret(name: str, default: str = "") -> str:
-    """Streamlit secrets → environment → default."""
     try:
         import streamlit as st
         value = st.secrets.get(name, "")
@@ -69,12 +58,6 @@ def get_gemini_api_key() -> str:
 
 
 def get_ai_model() -> str:
-    """
-    பயன்படுத்தப்படும் Gemini மாதிரி.
-    - சூழல்/Secrets-இல் GEMINI_MODEL அமைக்கப்பட்டிருந்தால் அதைப் பயன்படுத்து
-    - ஆனால் நிறுத்தப்பட்ட மாதிரி (gemini-1.5-flash போன்று) எனில்
-      DEFAULT_MODEL-க்கு மாற்று
-    """
     model = _secret("GEMINI_MODEL", DEFAULT_MODEL) or DEFAULT_MODEL
     if model in _DEPRECATED_MODELS:
         return DEFAULT_MODEL
@@ -86,7 +69,6 @@ def ai_is_configured() -> bool:
 
 
 def hybrid_capabilities() -> dict:
-    """Report optional components without importing heavyweight models."""
     import importlib.util
     return {
         "gemini": ai_is_configured(),
@@ -100,68 +82,56 @@ def hybrid_capabilities() -> dict:
 
 
 # ===========================================================================
-# MOZHI context retrieval (optional)
+# MOZHI context retrieval – lru_cache + விரைவான lexical fallback
 # ===========================================================================
-def retrieve_mozhi_context(query: str, max_chars: int = 7000) -> str:
-    kb_path = os.getenv("MOZHI_KB_PATH", "").strip()
-    if not kb_path:
-        return ""
+@lru_cache(maxsize=4)
+def _load_mozhi_sections(kb_path: str) -> tuple[str, ...]:
+    """KB கோப்பை ஒருமுறை மட்டும் படி (cache)."""
     path = Path(kb_path).expanduser()
     if not path.is_file():
-        return ""
+        return tuple()
     try:
         content = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
-        return ""
-
+        return tuple()
     sections = [part.strip() for part in re.split(r"(?=^#{1,4} )", content, flags=re.MULTILINE) if part.strip()]
     sections = [part for part in sections if len(part) > 80]
     if not sections:
         sections = [content[i:i + 1200] for i in range(0, len(content), 1200)]
+    return tuple(sections)
 
-    # Vector retrieval (optional)
-    try:
-        import chromadb
-        from sentence_transformers import SentenceTransformer
-        model_name = os.getenv("MOZHI_EMBEDDING_MODEL", "sentence-transformers/LaBSE")
-        model = SentenceTransformer(model_name)
-        db_path = os.getenv("MOZHI_VECTOR_DB_PATH", str(path.parent / ".inam_mozhi_vectors"))
-        client = chromadb.PersistentClient(path=db_path)
-        collection = client.get_or_create_collection(
-            name="mozhi_tamil_grammar", metadata={"hnsw:space": "cosine"}
-        )
-        source_id = str(path.resolve())
-        indexed = collection.get(where={"source": source_id}, include=[])
-        if not indexed.get("ids"):
-            ids = [f"mozhi-{i}" for i in range(len(sections))]
-            embeddings = model.encode(sections, normalize_embeddings=True).tolist()
-            collection.add(
-                ids=ids, documents=sections, embeddings=embeddings,
-                metadatas=[{"source": source_id, "section": i} for i in range(len(sections))],
-            )
-        query_embedding = model.encode([query], normalize_embeddings=True).tolist()[0]
-        result = collection.query(query_embeddings=[query_embedding], n_results=min(5, len(sections)))
-        documents = (result.get("documents") or [[]])[0]
-        if documents:
-            return "\n\n---\n\n".join(documents)[:max_chars]
-    except Exception:
-        pass
 
-    # Lexical fallback
+def retrieve_mozhi_context(query: str, max_chars: int = 4000) -> str:
+    """
+    MOZHI அறிவுத்தளத்திலிருந்து தொடர்புடைய பகுதிகள்.
+    - lru_cache → KB ஒருமுறை மட்டும் படிக்கப்படும்
+    - Vector retrieval skip (LaBSE ஏற்றம் 5–15 விநாடிகள் எடுக்கும்)
+    - Lexical retrieval மட்டும் – விரைவு
+    """
+    kb_path = os.getenv("MOZHI_KB_PATH", "").strip()
+    if not kb_path:
+        return ""
+    sections = _load_mozhi_sections(kb_path)
+    if not sections:
+        return ""
+
     terms = {term for term in re.findall(r"[\u0B80-\u0BFF]{2,}", query) if len(term) > 1}
     if not terms:
         return ""
+
     ranked: list[tuple[int, str]] = []
     for section in sections:
         score = sum(section.count(term) for term in terms)
         if score:
             ranked.append((score, section))
+    if not ranked:
+        return ""
     ranked.sort(key=lambda item: item[0], reverse=True)
-    return "\n\n---\n\n".join(section for _, section in ranked[:4])[:max_chars]
+    return "\n\n---\n\n".join(section for _, section in ranked[:3])[:max_chars]
 
 
 # ===========================================================================
-# Gemini client
+# Gemini client – விரைவான timeout
 # ===========================================================================
 def _new_client():
     key = get_gemini_api_key()
@@ -174,17 +144,19 @@ def _new_client():
     try:
         return genai.Client(
             api_key=key,
-            http_options=types.HttpOptions(timeout=25000),
+            http_options=types.HttpOptions(timeout=_HTTP_TIMEOUT_MS),
         )
     except Exception:
         return genai.Client(api_key=key)
 
 
 def _fast_config():
+    """விரைவான config – thinking_budget=0 வெளிப்படையாக அமைக்கப்பட்டது."""
     try:
         from google.genai import types
         return types.GenerateContentConfig(
-            temperature=0.15,
+            temperature=0.1,
+            max_output_tokens=2048,
             thinking_config=types.ThinkingConfig(thinking_budget=0),
         )
     except Exception:
@@ -192,7 +164,6 @@ def _fast_config():
 
 
 def _is_model_not_found(err_str: str) -> bool:
-    """404 / NOT_FOUND / is not found பிழையா?"""
     return (
         "404" in err_str
         or "NOT_FOUND" in err_str
@@ -202,7 +173,6 @@ def _is_model_not_found(err_str: str) -> bool:
 
 
 def _is_quota_error(err_str: str) -> bool:
-    """429 / RESOURCE_EXHAUSTED quota பிழையா?"""
     return (
         "429" in err_str
         or "RESOURCE_EXHAUSTED" in err_str
@@ -212,9 +182,11 @@ def _is_quota_error(err_str: str) -> bool:
 
 def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str:
     """
-    Gemini மாதிரிகளில் அதிவேக இயக்கம்.
-    - 404 NOT_FOUND (நிறுத்தப்பட்ட மாதிரி) → உடனடி அடுத்த மாதிரி
-    - 429 RESOURCE_EXHAUSTED (quota) → QUOTA_OR_BUSY RuntimeError
+    விரைவான Gemini அழைப்பு:
+    - ஒவ்வொரு மாதிரிக்கும் 1 முயற்சி மட்டும்
+    - 404 → உடனடி அடுத்த மாதிரி
+    - 429 → உடனடி நிறுத்தம்
+    - timeout 8s
     """
     primary_model = get_ai_model()
     if preferred_models:
@@ -232,7 +204,6 @@ def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str
         if m not in unique_models:
             unique_models.append(m)
 
-    # primary_model deprecated ஆனால் fallback-ஐச் சேர்
     if not unique_models:
         unique_models = list(FALLBACK_MODELS)
 
@@ -243,36 +214,27 @@ def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str
 
     try:
         for model_name in unique_models:
-            for attempt in range(2):
-                if attempt > 0:
-                    time.sleep(0.8)
-                try:
-                    kwargs = {"model": model_name, "contents": contents}
-                    if config is not None:
-                        kwargs["config"] = config
-                    response = client.models.generate_content(**kwargs)
-                    answer = (getattr(response, "text", None) or "").strip()
-                    if answer:
-                        return answer
-                except Exception as exc:
-                    last_error = exc
-                    err_str = str(exc)
+            # 1 முயற்சி மட்டும் – வேகத்திற்காக
+            try:
+                kwargs = {"model": model_name, "contents": contents}
+                if config is not None:
+                    kwargs["config"] = config
+                response = client.models.generate_content(**kwargs)
+                answer = (getattr(response, "text", None) or "").strip()
+                if answer:
+                    return answer
+            except Exception as exc:
+                last_error = exc
+                err_str = str(exc)
 
-                    # 404 NOT_FOUND → இந்த மாதிரி இல்லை → அடுத்த மாதிரி
-                    if _is_model_not_found(err_str):
-                        break
+                if _is_model_not_found(err_str):
+                    continue  # அடுத்த மாதிரி
 
-                    # 429 RESOURCE_EXHAUSTED → quota → உடனடி நிறுத்தம்
-                    if _is_quota_error(err_str):
-                        quota_hit = True
-                        break
+                if _is_quota_error(err_str):
+                    quota_hit = True
+                    break
 
-                    # பிற பிழை → அடுத்த attempt
-                    continue
-
-            # 429 வந்தால் அடுத்த மாதிரியையும் முயற்சிக்காமல் நிறுத்து
-            if quota_hit:
-                break
+                continue  # பிற பிழை → அடுத்த மாதிரி
     finally:
         try:
             client.close()
@@ -293,7 +255,6 @@ def _offline_format_voice_document(
     office_name: str = "",
     place_date: str = "",
 ) -> str:
-    """Gemini வரம்பு முடிந்தாலும் உள்ளூர் விதிகளுடன் அலுவல் ஆவணமாக வடிவமைக்கும்."""
     from inam.corrector import correct_text, convert_to_official_style
     from inam.tamil_tools import check_sandhi
 
@@ -397,7 +358,6 @@ def format_voice_to_document(
     office_name: str = "",
     place_date: str = "",
 ) -> str:
-    """குரல் வழித் தட்டச்சு உரையை அலுவல் ஆவணமாக வடிவமை."""
     if not spoken_text.strip():
         raise ValueError("உரை காலியாக உள்ளது.")
 
@@ -428,7 +388,7 @@ def format_voice_to_document(
 
 
 # ===========================================================================
-# improve_with_ai / detailed
+# improve_with_ai / detailed – விரைவு
 # ===========================================================================
 def improve_with_ai(text: str) -> str:
     prompt = (
@@ -440,6 +400,12 @@ def improve_with_ai(text: str) -> str:
 
 
 def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple[str, list[dict]]:
+    """
+    விரைவான AI திருத்தம்:
+    - MOZHI context: lexical fallback மட்டும் (விரைவு)
+    - rule_findings: முதல் 10 மட்டும் (prompt சுருக்கம்)
+    - timeout 8s
+    """
     prompt = (
         "தமிழ் இலக்கணப் பிழைதிருத்தி. கீழுள்ள உரையில் உள்ள எழுத்து, மயங்கொலி (ண/ந/ன, ல/ள/ழ, ர/ற), "
         "சந்திப் பிழைகளைத் திருத்தி JSON மட்டும் தரவும்.\n"
@@ -448,10 +414,12 @@ def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple[str, list[
     )
     kb_context = retrieve_mozhi_context(text)
     if rule_findings:
-        prompt += "\n\nவிதி இயந்திரம் கண்டறிந்த குறிப்புகள் (சரிபார்க்க வேண்டிய ஆதாரம்):\n" + json.dumps(rule_findings, ensure_ascii=False)[:5000]
+        # prompt சுருக்கம் – முதல் 10 குறிப்புகள் மட்டும்
+        prompt += "\n\nவிதி இயந்திரம் கண்டறிந்த குறிப்புகள் (முதல் 10):\n" + json.dumps(rule_findings[:10], ensure_ascii=False)[:2000]
     if kb_context:
         prompt += "\n\nMOZHI அறிவுத்தளத் தொடர்புடைய பகுதிகள்:\n" + kb_context
-    prompt += "\nஅறிவுத்தள ஆதாரம் இல்லாத இடங்களில் புதிய இலக்கண விதிகளை உருவாக்க வேண்டாம். சந்தேகமான மாற்றங்களைப் பரிந்துரையாக மட்டும் குறிப்பிடவும்."
+    prompt += "\nஅறிவுத்தள ஆதாரம் இல்லாத இடங்களில் புதிய இலக்கண விதிகளை உருவாக்க வேண்டாம்."
+
     raw = _call_gemini(prompt, fast_mode=True)
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.MULTILINE).strip()
     try:
@@ -471,7 +439,7 @@ def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple[str, list[
 
 
 # ===========================================================================
-# transcribe_tamil_audio
+# transcribe_tamil_audio – விரைவு
 # ===========================================================================
 def transcribe_tamil_audio(
     audio_bytes: bytes, mime_type: str = "audio/wav", filename: str = ""
@@ -515,7 +483,7 @@ def transcribe_tamil_audio(
     return _call_gemini(
         [prompt, audio_part],
         fast_mode=True,
-        preferred_models=("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"),
+        preferred_models=("gemini-3.8-flash", "gemini-flash-latest"),
     )
 
 
@@ -546,7 +514,6 @@ def _document_prompt(doc_type: str, details: dict) -> str:
 
 
 def _offline_template_fallback(sample_text: str, doc_type: str, details: dict) -> str:
-    """Gemini API வரம்பு முடிந்திருந்தாலும், மாதிரி கட்டமைப்பையும் குறிப்புகளையும் இணைத்து ஆவணம் உருவாக்கும்."""
     office = details.get("அலுவலகம் / துறை") or "[அலுவலகம் / துறையின் பெயர்]"
     ref_no = details.get("ந.க.எண் / Circular No.") or "[ந.க.எண் / சுற்றறிக்கை எண்]"
     date_str = details.get("நாள்") or datetime.now().strftime("%d.%m.%Y")
@@ -587,7 +554,6 @@ def _offline_template_fallback(sample_text: str, doc_type: str, details: dict) -
         ])
         return "\n".join(lines)
 
-    # தமிழ் அலுவல் வடிவம்
     lines = [
         "தமிழ்நாடு அரசு",
         office,
@@ -618,7 +584,7 @@ def _generate_from_text(sample_text: str, doc_type: str, details: dict) -> str:
         prompt = (
             _document_prompt(doc_type, details)
             + "\n\nபின்பற்ற வேண்டிய மாதிரி ஆவணத்தின் முழு உரை:\n"
-            + (sample_text or "")[:30000]
+            + (sample_text or "")[:20000]  # 30000 → 20000 (விரைவு)
         )
         try:
             return _call_gemini(prompt, fast_mode=True)
@@ -628,7 +594,6 @@ def _generate_from_text(sample_text: str, doc_type: str, details: dict) -> str:
 
 
 def _extract_text_from_pdf(pdf_bytes: bytes) -> str:
-    """PDF bytes-இலிருந்து உரை எடு (pypdf முயற்சி)."""
     try:
         from pypdf import PdfReader
         reader = PdfReader(BytesIO(pdf_bytes))
@@ -643,13 +608,8 @@ def generate_document_from_template(
     doc_type: str,
     details: dict,
 ) -> str:
-    """
-    மாதிரி கோப்பு + விவரங்களிலிருந்து புதிய ஆவணம் உருவாக்கு.
-    - sample_bytes காலியாக இருந்தாலும் offline fallback அழைக்கும்.
-    """
     name = (filename or "").lower()
 
-    # ---- DOCX ----
     if name.endswith(".docx") and sample_bytes:
         try:
             from docx import Document
@@ -663,12 +623,10 @@ def generate_document_from_template(
             sample_text = ""
         return _generate_from_text(sample_text, doc_type, details)
 
-    # ---- TXT ----
     if name.endswith(".txt") and sample_bytes:
         sample_text = sample_bytes.decode("utf-8-sig", errors="replace")
         return _generate_from_text(sample_text, doc_type, details)
 
-    # ---- PDF ----
     if name.endswith(".pdf") and sample_bytes:
         if get_gemini_api_key():
             try:
@@ -689,16 +647,12 @@ def generate_document_from_template(
             extracted = "GOVERNMENT OF TAMIL NADU CIRCULAR Sub: Ref: //By Order//"
         return _offline_template_fallback(extracted, doc_type, details)
 
-    # ---- No sample / empty ----
     if not sample_bytes or not name:
         return _offline_template_fallback("", doc_type, details)
 
     raise ValueError("DOCX, PDF அல்லது TXT கோப்பை மட்டும் பதிவேற்றவும்.")
 
 
-# ===========================================================================
-# __all__
-# ===========================================================================
 __all__ = [
     "ai_is_configured",
     "get_ai_model",
