@@ -12,12 +12,6 @@ ai4bharat-transliteration>=1.1
 # Sandhi error correction (12 Vallinam addition + 8 deletion rules)
 tamilsandhi-toolkit>=0.1.0
 
-# Context-sensitive Mayangoli correction (mT5 model, optional – heavy)
-# Uncomment if you have ≥2GB RAM and want neural Mayangoli correction:
-# transformers>=4.44,<5.0
-# torch>=2.0
-# sentencepiece>=0.2
-
 # Testing
 pytest>=8.0
 hypothesis>=6.100
