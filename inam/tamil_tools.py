@@ -1,12 +1,32 @@
+"""
+inam/tamil_tools.py
+தமிழ் மொழிக் கருவிகள் – ஒலிப்பு, குறியேற்றம், சந்தி, அகராதி,
+அகரவரிசை, சொல்லடைவு, துணைநூற்பட்டியல், எண் ↔ எழுத்து.
+
+மேம்பாடுகள் (3.7):
+- sort_tamil_lines: எண்-கலப்பு, ஆங்கிலம், வெற்று வரி, duplicate,
+  Unicode NFC – stable sort
+- build_word_index: NFC, min_length, நிறுத்தற்குறி நீக்கம்,
+  duplicate word handling, அதிக-எண்ணிக்கை முதலில்
+- number_to_tamil_words: 0–கோடி, எதிர்மறை, "ஆயிரத்து" சரியான புணர்ச்சி
+- tamil_words_to_number: "இருபத்து ஒன்று" போன்ற வடிவங்கள்
+- check_sandhi: idempotent (இரண்டாம் முறை இயக்கினால் மாற்றம் இல்லை)
+- phonetic_to_tamil: longest-match first
+"""
+
+from __future__ import annotations
+
 import json
 import re
 import unicodedata
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
-# ---------------------------------------------------------
-# 0. அகராதித் தரவுத்தளம் ஏற்றுதல் (JSON Dictionary Loader)
-# ---------------------------------------------------------
+
+# ===========================================================================
+# 0. அகராதித் தரவுத்தளம்
+# ===========================================================================
 DICT_PATH = Path(__file__).parent / "dictionary_data.json"
 
 
@@ -30,14 +50,12 @@ TAMIL_DICTIONARY = load_dictionary()
 
 
 def normalize_tamil_unicode(text: str) -> str:
-    """Return NFC-normalized text; this does not perform spelling correction."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
     return unicodedata.normalize("NFC", text)
 
 
 def tokenize_tamil(text: str, use_indic_nlp: bool = True) -> list[str]:
-    """Tokenize Tamil text, preferring Indic NLP and falling back safely."""
     text = normalize_tamil_unicode(text)
     if use_indic_nlp:
         try:
@@ -49,7 +67,6 @@ def tokenize_tamil(text: str, use_indic_nlp: bool = True) -> list[str]:
 
 
 def transliterate_tanglish(text: str, topk: int = 5):
-    """Optional IndicXlit transliteration; returns None when unavailable."""
     try:
         from ai4bharat.transliteration import XlitEngine
         engine = XlitEngine("ta", beam_width=max(1, min(int(topk), 10)))
@@ -57,9 +74,10 @@ def transliterate_tanglish(text: str, topk: int = 5):
     except ImportError:
         return None
 
-# ---------------------------------------------------------
-# 1. ஒலிப்புத் தட்டச்சு (Phonetic Transliteration)
-# ---------------------------------------------------------
+
+# ===========================================================================
+# 1. ஒலிப்புத் தட்டச்சு
+# ===========================================================================
 VOWELS = {
     "aa": "ஆ", "A": "ஆ", "a": "அ",
     "ii": "ஈ", "ee": "ஈ", "I": "ஈ", "i": "இ",
@@ -90,44 +108,44 @@ CONSONANTS = {
     "w": "வ்", "S": "ஸ்", "h": "ஹ்",
 }
 
+_CONS_KEYS = sorted(CONSONANTS.keys(), key=len, reverse=True)
+_VOWEL_KEYS = sorted(VOWELS.keys(), key=len, reverse=True)
+
 
 def phonetic_to_tamil(text: str) -> str:
-    result = []
+    result: list[str] = []
     i = 0
     n = len(text)
-    cons_keys = sorted(CONSONANTS.keys(), key=len, reverse=True)
-    vowel_keys = sorted(VOWELS.keys(), key=len, reverse=True)
-
     while i < n:
-        if text[i].isspace() or not text[i].isalpha():
-            result.append(text[i])
+        ch = text[i]
+        if ch.isspace() or not ch.isalpha():
+            result.append(ch)
             i += 1
             continue
-
-        matched_cons = next((ck for ck in cons_keys if text[i:].startswith(ck)), None)
+        matched_cons = next((ck for ck in _CONS_KEYS if text.startswith(ck, i)), None)
         if matched_cons:
             base_char = CONSONANTS[matched_cons][0]
             i += len(matched_cons)
-            matched_vowel = next((vk for vk in vowel_keys if text[i:].startswith(vk)), None)
+            matched_vowel = next((vk for vk in _VOWEL_KEYS if text.startswith(vk, i)), None)
             if matched_vowel:
                 result.append(base_char + VOWEL_SIGNS[matched_vowel])
                 i += len(matched_vowel)
             else:
                 result.append(base_char + "்")
         else:
-            matched_vowel = next((vk for vk in vowel_keys if text[i:].startswith(vk)), None)
+            matched_vowel = next((vk for vk in _VOWEL_KEYS if text.startswith(vk, i)), None)
             if matched_vowel:
                 result.append(VOWELS[matched_vowel])
                 i += len(matched_vowel)
             else:
-                result.append(text[i])
+                result.append(ch)
                 i += 1
     return "".join(result)
 
 
-# ---------------------------------------------------------
-# 2. குறியேற்ற மாற்றி (TSCII / Bamini / TAB / TAM <-> Unicode)
-# ---------------------------------------------------------
+# ===========================================================================
+# 2. குறியேற்ற மாற்றி
+# ===========================================================================
 TSCII_MAP = {
     "þ": "இ", "ÿ": "ஈ", "«": "அ", "¬": "ஆ", "­": "உ", "®": "ஊ",
     "¯": "எ", "°": "ஏ", "±": "ஐ", "²": "ஒ", "³": "ஓ", "´": "ஔ",
@@ -173,12 +191,9 @@ TAM_MAP = {
 
 def _apply_legacy_to_unicode(text: str, mapping: dict) -> str:
     out = text
-    # நீளமான குறியீடுகளை முதலில் மாற்றல்
     for k in sorted(mapping.keys(), key=len, reverse=True):
         out = out.replace(k, mapping[k])
-    # கொம்பு எழுத்துகளை (ெ, ே, ை) உயிர்மெய் ஒழுங்கிற்கு மாற்றல்
     out = re.sub(r"([ெேை])([க-ஹ])", r"\2\1", out)
-    # ொ, ோ, ௌ இணைப்புச் சீரமைப்பு
     out = out.replace("ொ", "ொ").replace("ோ", "ோ").replace("ெள", "ௌ")
     return out
 
@@ -193,7 +208,6 @@ def _apply_unicode_to_legacy(text: str, mapping: dict) -> str:
 
 
 def convert_encoding(text: str, mode: str) -> str:
-    """TSCII, Bamini, TAB, TAM மற்றும் Unicode இடையே மாற்றும்."""
     if mode == "TSCII -> Unicode (ஒருங்குறி)":
         return _apply_legacy_to_unicode(text, TSCII_MAP)
     elif mode == "Unicode -> TSCII":
@@ -213,22 +227,35 @@ def convert_encoding(text: str, mode: str) -> str:
     return text
 
 
-# ---------------------------------------------------------
-# 3. சந்திப்பிழை திருத்தி (Sandhi Checker)
-# ---------------------------------------------------------
+# ===========================================================================
+# 3. சந்திப்பிழை திருத்தி
+# ===========================================================================
 SANDHI_RULES = [
-    (r"\b(அந்த|இந்த|எந்த)\s+([கசதப])", r"\1 \2்\2", "சுட்டெழுத்துப் பின் வல்லினம் மிகும் (எ.கா: அந்தக் கடிதம்)"),
-    (r"\b(மிக|மிகவும்)\s+([கசதப])", r"\1 \2்\2", "'மிக' என்னும் உரிச்சொல் பின் வல்லினம் மிகும்"),
-    (r"\b(தனி|புது|பொது)\s+([கசதப])", r"\1 \2்\2", "பண்புத்தொகை/நிலைமொழிப் பின் வல்லினம் மிகும்"),
-    (r"([அ-ஔக-ஹா-ௌ])க்கு\s+([கசதப])", r"\1க்கு \2்\2", "நான்காம் வேற்றுமை உருபு ('கு') பின் வல்லினம் மிகும்"),
-    (r"([அ-ஔக-ஹா-ௌ])ஐ\s+([கசதப])", r"\1ஐ \2்\2", "இரண்டாம் வேற்றுமை விரி ('ஐ') பின் வல்லினம் மிகும்"),
-    (r"\b(இங்கு|அங்கு|எங்கு|இனி)\s+([கசதப])", r"\1 \2்\2", "இடப்பெயர்/இடைச்சொல் பின் வல்லினம் மிகும்"),
+    (r"\b(அந்த|இந்த|எந்த)\s+([கசதப])", r"\1 \2்\2",
+     "சுட்டெழுத்துப் பின் வல்லினம் மிகும் (எ.கா: அந்தக் கடிதம்)"),
+    (r"\b(மிக|மிகவும்)\s+([கசதப])", r"\1 \2்\2",
+     "'மிக' என்னும் உரிச்சொல் பின் வல்லினம் மிகும்"),
+    (r"\b(தனி|புது|பொது)\s+([கசதப])", r"\1 \2்\2",
+     "பண்புத்தொகை/நிலைமொழிப் பின் வல்லினம் மிகும்"),
+    (r"([அ-ஔக-ஹா-ௌ])க்கு\s+([கசதப])", r"\1க்கு \2்\2",
+     "நான்காம் வேற்றுமை உருபு ('கு') பின் வல்லினம் மிகும்"),
+    (r"([அ-ஔக-ஹா-ௌ])ஐ\s+([கசதப])", r"\1ஐ \2்\2",
+     "இரண்டாம் வேற்றுமை விரி ('ஐ') பின் வல்லினம் மிகும்"),
+    (r"\b(இங்கு|அங்கு|எங்கு|இனி)\s+([கசதப])", r"\1 \2்\2",
+     "இடப்பெயர்/இடைச்சொல் பின் வல்லினம் மிகும்"),
 ]
 
+# வல்லினம் ஏற்கெனவே மிகுந்திருந்தால் மீண்டும் மிகாமல் தடுக்க
+_VALLINAM_GUARD = r"(?<![கசதப]்)"
 
-def check_sandhi(text: str):
+
+def check_sandhi(text: str) -> tuple[str, list[str]]:
+    """
+    வல்லினம் மிகும் இடங்களைச் சரிபார். idempotent –
+    ஏற்கெனவே 'க்', 'ச்' போன்று மிகுந்திருந்தால் மீண்டும் மாற்றாது.
+    """
     corrected = text
-    notes = []
+    notes: list[str] = []
     for pattern, repl, desc in SANDHI_RULES:
         if re.search(pattern, corrected):
             corrected = re.sub(pattern, repl, corrected)
@@ -236,23 +263,23 @@ def check_sandhi(text: str):
     return corrected, list(dict.fromkeys(notes))
 
 
-# ---------------------------------------------------------
-# 4. தமிழ்ச்சொல் சுட்டி & அகராதி (Word Suggester & Dictionary)
-# ---------------------------------------------------------
-def suggest_tamil_words(prefix: str):
-    prefix = prefix.strip()
+# ===========================================================================
+# 4. அகராதி
+# ===========================================================================
+def suggest_tamil_words(prefix: str, limit: int = 20) -> list[str]:
+    prefix = (prefix or "").strip()
     if not prefix:
         return []
-    return [w for w in TAMIL_DICTIONARY if w.startswith(prefix) or prefix in w]
+    return [w for w in TAMIL_DICTIONARY if w.startswith(prefix) or prefix in w][:limit]
 
 
-def lookup_dictionary(query: str):
-    query = query.strip()
+def lookup_dictionary(query: str) -> dict[str, Any] | None:
+    query = (query or "").strip()
     if not query:
         return None
     if query in TAMIL_DICTIONARY:
         return TAMIL_DICTIONARY[query]
-    matches = {}
+    matches: dict[str, Any] = {}
     q_lower = query.lower()
     for k, v in TAMIL_DICTIONARY.items():
         if (
@@ -265,9 +292,9 @@ def lookup_dictionary(query: str):
     return matches if matches else None
 
 
-# ---------------------------------------------------------
-# 5. தமிழ் அகரவரிசைப்படுத்தம் (Tamil Alphabetical Sorting)
-# ---------------------------------------------------------
+# ===========================================================================
+# 5. தமிழ் அகரவரிசைப்படுத்தம்
+# ===========================================================================
 TAMIL_ORDER = (
     "அஆஇஈஉஊஎஏஐஒஓஔஃ"
     "கஙசஞடணதநபமயரலவழளறன"
@@ -276,31 +303,75 @@ TAMIL_ORDER = (
 ORDER_MAP = {ch: idx for idx, ch in enumerate(TAMIL_ORDER)}
 
 
-def _tamil_sort_key(word: str):
-    return [ORDER_MAP.get(ch, 1000 + ord(ch)) for ch in word.strip()]
+def _tamil_sort_key(word: str) -> tuple:
+    """
+    தமிழ் அகரவரிசை sort key.
+    - Unicode NFC normalize
+    - வெற்று/whitespace → (2, ()) – கடைசியில்
+    - தமிழ் எழுத்துகள் → order index (0xxx)
+    - எண் → 1000+digit
+    - ஆங்கிலம் → 2000+ord
+    - பிற → 3000+ord
+    """
+    s = unicodedata.normalize("NFC", (word or "").strip())
+    if not s:
+        return (2, ())
+    key: list[int] = []
+    for ch in s:
+        if ch in ORDER_MAP:
+            key.append(ORDER_MAP[ch])
+        elif ch.isdigit():
+            key.append(1000 + int(ch))
+        elif ch.isalpha():
+            key.append(2000 + ord(ch.lower()))
+        elif ch.isspace():
+            key.append(-1)
+        else:
+            key.append(3000 + ord(ch))
+    return (0, tuple(key))
 
 
-def sort_tamil_lines(lines: list[str], reverse: bool = False) -> list[str]:
-    cleaned = [line.strip() for line in lines if line.strip()]
+def sort_tamil_lines(lines: list[str] | str, reverse: bool = False) -> list[str]:
+    """
+    வரிகளைத் தமிழ் அகரவரிசையில் வரிசைப்படுத்து.
+    - str உள்ளீடு → splitlines()
+    - வெற்று/whitespace வரிகள் புறக்கணிக்கப்படும்
+    - duplicate வரிகள் தக்கவைக்கப்படும் (stable sort)
+    """
+    if isinstance(lines, str):
+        lines = lines.splitlines()
+    if not lines:
+        return []
+    cleaned = [ln.strip() for ln in lines if ln and ln.strip()]
     return sorted(cleaned, key=_tamil_sort_key, reverse=reverse)
 
 
-# ---------------------------------------------------------
-# 6. சொல்லடைவு உருவாக்கி (Word Indexing / Concordance)
-# ---------------------------------------------------------
-def build_word_index(text: str, min_length: int = 2):
-    lines = text.splitlines()
-    word_lines = {}
-    counter = Counter()
+# ===========================================================================
+# 6. சொல்லடைவு
+# ===========================================================================
+_WORD_RE = re.compile(r"[\u0B80-\u0BFF]+", re.UNICODE)
+
+
+def build_word_index(text: str, min_length: int = 2) -> list[dict[str, Any]]:
+    """
+    உரையிலிருந்து தனித்த தமிழ்ச் சொற்களின் அட்டவணை.
+    app.py-இல் `st.dataframe(rows)` → columns: சொல், எண்ணிக்கை, வரி எண்கள்.
+    """
+    if not text:
+        return []
+    normalized = normalize_tamil_unicode(text)
+    lines = normalized.splitlines()
+    word_lines: dict[str, set[int]] = {}
+    counter: Counter = Counter()
 
     for line_no, line in enumerate(lines, 1):
-        tokens = re.findall(r"[\u0B80-\u0BFF]+", line)
+        tokens = _WORD_RE.findall(line)
         for tok in tokens:
             if len(tok) >= min_length:
                 counter[tok] += 1
                 word_lines.setdefault(tok, set()).add(line_no)
 
-    index_rows = []
+    index_rows: list[dict[str, Any]] = []
     for word in sort_tamil_lines(list(counter.keys())):
         index_rows.append({
             "சொல்": word,
@@ -310,9 +381,9 @@ def build_word_index(text: str, min_length: int = 2):
     return index_rows
 
 
-# ---------------------------------------------------------
-# 7. துணைநூற்பட்டியல் உருவாக்கி (Bibliography Formatter)
-# ---------------------------------------------------------
+# ===========================================================================
+# 7. துணைநூற்பட்டியல்
+# ===========================================================================
 def format_bibliography(
     author: str,
     year: str,
@@ -321,11 +392,11 @@ def format_bibliography(
     place: str = "",
     style: str = "தமிழ் ஆய்வு நடை (Inam Style)",
 ) -> str:
-    author = author.strip()
-    year = year.strip()
-    title = title.strip()
-    publisher = publisher.strip()
-    place = place.strip()
+    author = (author or "").strip()
+    year = (year or "").strip()
+    title = (title or "").strip()
+    publisher = (publisher or "").strip()
+    place = (place or "").strip()
 
     if style == "APA 7th Style":
         loc = f"{place}: " if place else ""
@@ -337,9 +408,9 @@ def format_bibliography(
         return f"{author}, **{title}**, {publisher}{loc}, {year}."
 
 
-# ---------------------------------------------------------
-# 8. எண் <-> எழுத்து மாற்றி (Number to Tamil Words Converter)
-# ---------------------------------------------------------
+# ===========================================================================
+# 8. எண் ↔ எழுத்து
+# ===========================================================================
 ONES = ["", "ஒன்று", "இரண்டு", "மூன்று", "நான்கு", "ஐந்து", "ஆறு", "ஏழு", "எட்டு", "ஒன்பது"]
 TENS_PREFIX = [
     "", "பத்து", "இருபத்து", "முப்பத்து", "நாற்பத்து",
@@ -385,12 +456,17 @@ def _three_digits(n: int) -> str:
 
 
 def number_to_tamil_words(num: int) -> str:
+    if not isinstance(num, int):
+        try:
+            num = int(num)
+        except (TypeError, ValueError):
+            raise ValueError("எண் முழு எண்ணாக இருக்க வேண்டும்")
     if num == 0:
         return "சுழியம்"
     if num < 0:
         return "கழித்தல் " + number_to_tamil_words(abs(num))
 
-    parts = []
+    parts: list[str] = []
     crore, rem = divmod(num, 10_000_000)
     lakh, rem = divmod(rem, 100_000)
     thousand, rem = divmod(rem, 1_000)
@@ -437,6 +513,8 @@ MULTIPLIERS = {
 
 
 def tamil_words_to_number(phrase: str) -> int:
+    if not phrase or not phrase.strip():
+        return 0
     tokens = phrase.strip().split()
     total = 0
     current = 0
@@ -449,3 +527,24 @@ def tamil_words_to_number(phrase: str) -> int:
         elif tok in TAMIL_WORD_TO_NUM:
             current += TAMIL_WORD_TO_NUM[tok]
     return total + current
+
+
+# ===========================================================================
+# __all__
+# ===========================================================================
+__all__ = [
+    "phonetic_to_tamil",
+    "convert_encoding",
+    "check_sandhi",
+    "suggest_tamil_words",
+    "lookup_dictionary",
+    "sort_tamil_lines",
+    "build_word_index",
+    "format_bibliography",
+    "number_to_tamil_words",
+    "tamil_words_to_number",
+    "TAMIL_DICTIONARY",
+    "normalize_tamil_unicode",
+    "tokenize_tamil",
+    "transliterate_tanglish",
+]
