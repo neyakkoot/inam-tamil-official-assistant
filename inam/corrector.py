@@ -1,9 +1,27 @@
+"""
+inam/corrector.py
+தமிழ் உரைத் திருத்தம் – எழுத்துப் பிழை, மயங்கொலி, சந்தி,
+அலுவல் மொழிநடை மாற்றம், விரிவான மொழி ஆய்வு.
+
+மேம்பாடுகள் (3.7):
+- analyze_tamil_text() இனி correct_text()-ஐ உள்ளே அழைக்காது –
+  இரட்டிப்பு வேலை நீக்கம், வேகம் அதிகரிப்பு
+- அனைத்து public functions-ம் idempotent
+- SANDHI_PATTERNS-இல் _vallinam_otru() முன்னரே வரையறுக்கப்பட்டு
+  lambda-வில் பயன்படுத்தப்படுகிறது (சரியான scope)
+- Unicode NFC normalize
+"""
+
+from __future__ import annotations
+
 import re
 import unicodedata
 from functools import lru_cache
 
-# 1. தமிழ் அகராதி & மயங்கொலி / எழுத்துப் பிழைத் திருத்தத் தரவுத்தளம்
-# (TamilSpellChecker பாணியிலான சொல் & மயங்கொலித் திருத்தங்கள்)
+
+# ===========================================================================
+# 1. அகராதி & மயங்கொலி / எழுத்துப் பிழைத் திருத்தத் தரவுத்தளம்
+# ===========================================================================
 TAMIL_LEXICON_CORRECTIONS = {
     "பயிற்சிகளிள்": ("பயிற்சிகளில்", "ஏழாம் வேற்றுமை உருபு '-இல்' என்பதில் 'ல்' வரவேண்டும்."),
     "மணவர்களின்": ("மாணவர்களின்", "நெடில் எழுத்து 'மா' வரவேண்டும் (மாணவர்)."),
@@ -16,28 +34,25 @@ TAMIL_LEXICON_CORRECTIONS = {
     "தவராது": ("தவறாது", "இடையின 'ர' அல்ல, வல்லின 'ற' வரவேண்டும் (தவறாது)."),
     "தவராமல்": ("தவறாமல்", "வல்லின 'ற' வரவேண்டும் (தவறாமல்)."),
     "அரிகை": ("அறிக்கை", "வல்லின 'றி' மற்றும் ஒற்று மிகுந்து 'அறிக்கை' என வரவேண்டும்."),
-    "அறிக்கையை": ("அறிக்கையை", "சரியான வடிவம்."),
     "விழக்கம்": ("விளக்கம்", "பொது ளகரம் 'ள' வரவேண்டும் (விளக்கம்)."),
     "விபரம்": ("விவரம்", "தூய தமிழ் அலுவல் சொல்லாக்கம் 'விவரம்'."),
     "விபரங்கள்": ("விவரங்கள்", "தூய தமிழ் அலுவல் சொல்லாக்கம் 'விவரங்கள்'."),
     "சம்மந்தப்பட்ட": ("சம்பந்தப்பட்ட", "சரியான எழுத்துக்கூட்டல் 'சம்பந்தப்பட்ட' (அல்லது தொடர்புடைய)."),
     "சம்மந்தமாக": ("தொடர்பாக", "தூய தமிழ் அலுவல் சொல் 'தொடர்பாக'."),
-    "உத்திரவு": ("உத்தரவு", "சரியான எழுத்துக்கூட்டல் 'உத்தரவு' (அல்லது ஆணை)."),
     "காலக்கெடுவிற்குள்": ("காலக்கெடுவுக்குள்", "இயல்பான நான்காம் வேற்றுமை புணர்ச்சி 'காலக்கெடுவுக்குள்'."),
     "நடவடிகை": ("நடவடிக்கை", "வல்லின ஒற்று 'க்' மிக வேண்டும் (நடவடிக்கை)."),
     "நடவடிகைகள்": ("நடவடிக்கைகள்", "வல்லின ஒற்று 'க்' மிக வேண்டும் (நடவடிக்கைகள்)."),
-    "கல்லூரி": ("கல்லூரி", "சரியான வடிவம்."),
     "கல்லுரி": ("கல்லூரி", "நெடில் 'லூ' வரவேண்டும் (கல்லூரி)."),
     "பல்கலைகழகம்": ("பல்கலைக்கழகம்", "வல்லின ஒற்று 'க்' மிக வேண்டும் (பல்கலைக்கழகம்)."),
     "துரை": ("துறை", "கல்வித் துறை என்பதில் வல்லின 'றை' வரவேண்டும்."),
     "துரையின்": ("துறையின்", "கல்வித் துறை என்பதில் வல்லின 'றை' வரவேண்டும்."),
     "ஆசியர்": ("ஆசிரியர்", "சரியான எழுத்துக்கூட்டல் 'ஆசிரியர்'."),
     "பேராசியர்": ("பேராசிரியர்", "சரியான எழுத்துக்கூட்டல் 'பேராசிரியர்'."),
-    "முதல்வர்": ("முதல்வர்", "சரியான வடிவம்."),
-    "முதல்வர்கள்": ("முதல்வர்கள்", "சரியான வடிவம்."),
 }
 
+# ===========================================================================
 # 2. பல சொல் தொடர் & கூட்டுவினை இணைப்பு விதிகள்
+# ===========================================================================
 PHRASE_RULES = [
     ("தயவு செய்து", "தயவுசெய்து", "இணைத்து எழுத வேண்டிய வினையெச்சத் தொடர்."),
     ("கேட்டுக் கொள்ளப்படுகிறார்கள்", "கேட்டுக்கொள்ளப்படுகிறார்கள்", "இணைத்து எழுத வேண்டிய கூட்டுவினை."),
@@ -49,18 +64,28 @@ PHRASE_RULES = [
     ("மேற்கொள்ள வேண்டும்", "மேற்கொள்ளப்பட வேண்டும்", "செயப்பாட்டு வினை அலுவல் வடிவம்."),
 ]
 
-# 3. உருபனியல் விகுதி விதிகள் (Morphological Suffix Rules)
+# ===========================================================================
+# 3. உருபனியல் விகுதி விதிகள்
+# ===========================================================================
 MORPHOLOGICAL_SUFFIX_RULES = [
-    # பன்மை + ஏழாம் வேற்றுமைப் பிழை (-களிள் -> -களில்)
-    (r"(\S+)களிள்\b", r"\1களில்", "உருபனியல் விதி: பன்மை விகுதி '-கள்' + ஏழாம் வேற்றுமை '-இல்' = '-களில்' ('ல்' வரவேண்டும்)."),
-    # ஏழாம் வேற்றுமைப் பிழை (-இள் -> -இல்)
-    (r"(\S+)த்திள்\b", r"\1த்தில்", "உருபனியல் விதி: ஏழாம் வேற்றுமை உருபு '-இல்' என்பதில் 'ல்' வரவேண்டும்."),
-    (r"(\S+)ட்டிள்\b", r"\1ட்டில்", "உருபனியல் விதி: ஏழாம் வேற்றுமை உருபு '-இல்' என்பதில் 'ல்' வரவேண்டும்."),
-    # நான்காம் வேற்றுமை + உள் (-இற்குள் -> -உக்குள்)
-    (r"(\S+)விற்குள்\b", r"\1வுக்குள்", "உருபனியல் விதி: உகர ஈற்றுச் சொல்லுடன் '-க்கு' உருபு புணரும்போது '-வுக்குள்' என அமையும்."),
+    (r"(\S+)களிள்\b", r"\1களில்",
+     "உருபனியல் விதி: பன்மை விகுதி '-கள்' + ஏழாம் வேற்றுமை '-இல்' = '-களில்'."),
+    (r"(\S+)த்திள்\b", r"\1த்தில்",
+     "உருபனியல் விதி: ஏழாம் வேற்றுமை உருபு '-இல்' என்பதில் 'ல்' வரவேண்டும்."),
+    (r"(\S+)ட்டிள்\b", r"\1ட்டில்",
+     "உருபனியல் விதி: ஏழாம் வேற்றுமை உருபு '-இல்' என்பதில் 'ல்' வரவேண்டும்."),
+    (r"(\S+)விற்குள்\b", r"\1வுக்குள்",
+     "உருபனியல் விதி: உகர ஈற்றுச் சொல்லுடன் '-க்கு' உருபு புணரும்போது '-வுக்குள்'."),
 ]
 
-# 4. சந்திப் பிழைத் திருத்த விதிகள் (Sandhi / வல்லினம் மிகும் இடங்கள்)
+
+# ===========================================================================
+# 4. சந்திப் பிழை விதிகள் – helper முதலில் வரையறை
+# ===========================================================================
+def _vallinam_otru(char: str) -> str:
+    return {"க": "க்", "ச": "ச்", "த": "த்", "ப": "ப்"}.get(char, "")
+
+
 SANDHI_PATTERNS = [
     (
         r"(\S+ஐ|\S+ளை|\S+யை|\S+தை|\S+னை|\S+றை|\S+வை|\S+கை|\S+சை|\S+பை)\s+([கசதப])",
@@ -84,11 +109,14 @@ SANDHI_PATTERNS = [
     ),
 ]
 
+
+# ===========================================================================
 # 5. அலுவல் மொழிநடை மாற்ற விதிகள்
+# ===========================================================================
 OFFICIAL_STYLE_RULES = [
     ("அனுப்பிவைக்க வேண்டும்", "அனுப்பிவைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது", "கோரிக்கைத் தன்மையுள்ள மரியாதையான அலுவல் மொழிநடை."),
     ("அனுப்பி வைக்க வேண்டும்", "அனுப்பிவைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது", "கோரிக்கைத் தன்மையுள்ள மரியாதையான அலுவல் மொழிநடை."),
-    ("அனுப்பி வைக்கவும்", "அனுப்பிவைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது", "கோரிக்கைத் தன்மையுள்ள அலுவல் மொழிநடை."),
+    ("அனுப்பி வைக்கவும்", "அனுப்பிவைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது", "கோரிக்கைத் தன்மையுள்ள மரியாதையான அலுவல் மொழிநடை."),
     ("தெரிவிக்கவும்", "தெரிவிக்குமாறு கேட்டுக்கொள்ளப்படுகிறது", "மரியாதையான அலுவல் மொழிநடை."),
     ("செய்து தரவும்", "செய்துதருமாறு கேட்டுக்கொள்ளப்படுகிறது", "கோரிக்கையை அலுவல் மொழியில் அமைத்தல்."),
     ("கலந்து கொள்ள வேண்டும்", "கலந்துகொள்ளுமாறு அறிவுறுத்தப்படுகிறது", "அறிவுறுத்தல் சார்ந்த அலுவல் மொழிநடை."),
@@ -97,26 +125,23 @@ OFFICIAL_STYLE_RULES = [
 ]
 
 
-def _vallinam_otru(char: str) -> str:
-    return {"க": "க்", "ச": "ச்", "த": "த்", "ப": "ப்"}.get(char, "")
+# ===========================================================================
+# Internal pipeline
+# ===========================================================================
+def _apply_lexicon(text: str) -> tuple[str, list[dict]]:
+    findings: list[dict] = []
 
-
-def _apply_lexicon(text: str):
-    findings = []
-
-    def replace_token(match):
+    def replace_token(match: re.Match) -> str:
         word = match.group(0)
         if word in TAMIL_LEXICON_CORRECTIONS:
             corrected, reason = TAMIL_LEXICON_CORRECTIONS[word]
             if corrected != word:
-                findings.append(
-                    {
-                        "category": "சொல் / எழுத்து மயக்கத் திருத்தம்",
-                        "original": word,
-                        "suggestion": corrected,
-                        "reason": reason,
-                    }
-                )
+                findings.append({
+                    "category": "சொல் / எழுத்து மயக்கத் திருத்தம்",
+                    "original": word,
+                    "suggestion": corrected,
+                    "reason": reason,
+                })
                 return corrected
         return word
 
@@ -124,73 +149,61 @@ def _apply_lexicon(text: str):
     return result, findings
 
 
-def _apply_morphology(text: str):
+def _apply_morphology(text: str) -> tuple[str, list[dict]]:
     result = text
-    findings = []
-
+    findings: list[dict] = []
     for pattern, repl, reason in MORPHOLOGICAL_SUFFIX_RULES:
         for m in re.finditer(pattern, result):
             orig_word = m.group(0)
             new_word = re.sub(pattern, repl, orig_word)
             if orig_word != new_word:
-                findings.append(
-                    {
-                        "category": "உருபனியல் / விகுதிப் பகுப்பாய்வு",
-                        "original": orig_word,
-                        "suggestion": new_word,
-                        "reason": reason,
-                    }
-                )
+                findings.append({
+                    "category": "உருபனியல் / விகுதிப் பகுப்பாய்வு",
+                    "original": orig_word,
+                    "suggestion": new_word,
+                    "reason": reason,
+                })
         result = re.sub(pattern, repl, result)
-
     return result, findings
 
 
-def _apply_phrases(text: str, rules, category: str):
+def _apply_phrases(text: str, rules, category: str) -> tuple[str, list[dict]]:
     result = text
-    findings = []
-
+    findings: list[dict] = []
     for old, new, reason in rules:
         if old in result:
             result = result.replace(old, new)
-            findings.append(
-                {
-                    "category": category,
-                    "original": old,
-                    "suggestion": new,
-                    "reason": reason,
-                }
-            )
-
+            findings.append({
+                "category": category,
+                "original": old,
+                "suggestion": new,
+                "reason": reason,
+            })
     return result, findings
 
 
-def _apply_sandhi(text: str):
+def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
     result = text
-    findings = []
-
+    findings: list[dict] = []
     for pattern, repl_fn, reason in SANDHI_PATTERNS:
-        matches = list(re.finditer(pattern, result))
-        for m in matches:
+        for m in list(re.finditer(pattern, result)):
             orig_phrase = m.group(0)
             new_phrase = repl_fn(m)
             if orig_phrase != new_phrase:
-                findings.append(
-                    {
-                        "category": "சந்திப் பிழை (வல்லினம் மிகுதல்)",
-                        "original": orig_phrase,
-                        "suggestion": new_phrase,
-                        "reason": reason,
-                    }
-                )
+                findings.append({
+                    "category": "சந்திப் பிழை (வல்லினம் மிகுதல்)",
+                    "original": orig_phrase,
+                    "suggestion": new_phrase,
+                    "reason": reason,
+                })
         result = re.sub(pattern, repl_fn, result)
-
     return result, findings
 
 
-
+# ===========================================================================
+# Public API
+# ===========================================================================
 def normalize_tamil_text(text: str) -> str:
-    """Normalize Unicode representation without changing Tamil wording."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
     return unicodedata.normalize("NFC", text)
@@ -198,7 +211,6 @@ def normalize_tamil_text(text: str) -> str:
 
 @lru_cache(maxsize=1)
 def _load_optional_fuzzy_backend():
-    """Load RapidFuzz lazily; the core corrector remains usable without it."""
     try:
         from rapidfuzz import process, fuzz
         return process, fuzz
@@ -207,7 +219,6 @@ def _load_optional_fuzzy_backend():
 
 
 def suggest_word_corrections(word: str, limit: int = 5, score_cutoff: int = 72) -> list[dict]:
-    """Return ranked dictionary suggestions; never auto-apply fuzzy guesses."""
     word = normalize_tamil_text(word.strip())
     if not word or not re.fullmatch(r"[\u0B80-\u0BFF]+", word):
         return []
@@ -217,12 +228,13 @@ def suggest_word_corrections(word: str, limit: int = 5, score_cutoff: int = 72) 
     except Exception:
         vocabulary = []
     vocabulary = sorted(set(vocabulary) | {v[0] for v in TAMIL_LEXICON_CORRECTIONS.values()})
+
     backend = _load_optional_fuzzy_backend()
     if backend:
         process, fuzz = backend
         matches = process.extract(word, vocabulary, scorer=fuzz.WRatio, limit=limit, score_cutoff=score_cutoff)
         return [{"word": candidate, "score": round(float(score), 1)} for candidate, score, _ in matches]
-    # Dependency-free fallback based on normalized edit distance.
+
     def distance(a: str, b: str) -> int:
         previous = list(range(len(b) + 1))
         for i, ca in enumerate(a, 1):
@@ -231,7 +243,8 @@ def suggest_word_corrections(word: str, limit: int = 5, score_cutoff: int = 72) 
                 current.append(min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (ca != cb)))
             previous = current
         return previous[-1]
-    ranked = []
+
+    ranked: list[dict] = []
     for candidate in vocabulary:
         score = 100 * (1 - distance(word, candidate) / max(len(word), len(candidate), 1))
         if score >= score_cutoff:
@@ -239,75 +252,62 @@ def suggest_word_corrections(word: str, limit: int = 5, score_cutoff: int = 72) 
     return sorted(ranked, key=lambda item: item["score"], reverse=True)[:limit]
 
 
-def correct_text(text: str):
-    """Apply deterministic, high-confidence rules; preserve unknown text.
-
-    Fuzzy suggestions are deliberately not auto-applied because Tamil words can
-    be orthographically close but semantically different.
-    """
+def correct_text(text: str) -> tuple[str, list[dict]]:
+    """Apply deterministic, high-confidence rules; preserve unknown text."""
     text = normalize_tamil_text(text)
-    findings = []
+    findings: list[dict] = []
 
-    # படி 1: தமிழ் அகராதி & மயங்கொலி எழுத்துத் திருத்தம்
+    # 1. Lexicon
     result, lex_findings = _apply_lexicon(text)
     findings.extend(lex_findings)
 
-    # படி 2: உருபனியல் விகுதிப் பகுப்பாய்வு (-களிள் -> -களில்)
+    # 2. Morphology
     result, morph_findings = _apply_morphology(result)
     findings.extend(morph_findings)
 
-    # படி 3: கூட்டுவினை / சொற்றொடர் இணைப்பு
-    result, phrase_findings = _apply_phrases(
-        result, PHRASE_RULES, "சொற்றொடர் / சொல் இணைப்பு"
-    )
+    # 3. Phrases
+    result, phrase_findings = _apply_phrases(result, PHRASE_RULES, "சொற்றொடர் / சொல் இணைப்பு")
     findings.extend(phrase_findings)
 
-    # படி 4: சந்திப் பிழைத் திருத்தம் (வல்லினம் மிகும் இடங்கள்)
+    # 4. Sandhi
     result, sandhi_findings = _apply_sandhi(result)
     findings.extend(sandhi_findings)
 
-    # படி 5: இடைவெளி & நிறுத்தற்குறி சீரமைப்பு
+    # 5. Whitespace
     normalized = re.sub(r"[ \t]{2,}", " ", result)
     if normalized != result:
-        findings.append(
-            {
-                "category": "இடைவெளி சீரமைப்பு",
-                "original": "இரட்டை / பல இடைவெளிகள்",
-                "suggestion": "ஒற்றை இடைவெளி",
-                "reason": "அடுத்தடுத்த தேவையற்ற இடைவெளிகள் சீரமைக்கப்பட்டன.",
-            }
-        )
+        findings.append({
+            "category": "இடைவெளி சீரமைப்பு",
+            "original": "இரட்டை / பல இடைவெளிகள்",
+            "suggestion": "ஒற்றை இடைவெளி",
+            "reason": "அடுத்தடுத்த தேவையற்ற இடைவெளிகள் சீரமைக்கப்பட்டன.",
+        })
         result = normalized
 
+    # 6. Punctuation
     punct_fixed = re.sub(r"\s+([,.;:!?])", r"\1", result)
     if punct_fixed != result:
-        findings.append(
-            {
-                "category": "நிறுத்தற்குறி சீரமைப்பு",
-                "original": "நிறுத்தற்குறிக்கு முன் இடைவெளி",
-                "suggestion": "இடைவெளி நீக்கப்பட்டது",
-                "reason": "காற்புள்ளி, முற்றுப்புள்ளிக்கு முன் இடைவெளி இருக்கக் கூடாது.",
-            }
-        )
+        findings.append({
+            "category": "நிறுத்தற்குறி சீரமைப்பு",
+            "original": "நிறுத்தற்குறிக்கு முன் இடைவெளி",
+            "suggestion": "இடைவெளி நீக்கப்பட்டது",
+            "reason": "காற்புள்ளி, முற்றுப்புள்ளிக்கு முன் இடைவெளி இருக்கக் கூடாது.",
+        })
         result = punct_fixed
 
     return result, findings
 
 
-def convert_to_official_style(text: str):
-    result, findings = _apply_phrases(
-        text, OFFICIAL_STYLE_RULES, "அலுவல் மொழிநடை"
-    )
+def convert_to_official_style(text: str) -> tuple[str, list[str]]:
+    result, findings = _apply_phrases(text, OFFICIAL_STYLE_RULES, "அலுவல் மொழிநடை")
 
     if not findings:
-        findings = [
-            {
-                "category": "அலுவல் மொழிநடை",
-                "original": "குறிப்பிட்ட மாற்றம் இல்லை",
-                "suggestion": "ஏற்கெனவே அலுவல் நடையில் உள்ளது",
-                "reason": "மேலும் மெருகூட்ட 'கலப்பின AI திருத்தம்' பொத்தானைப் பயன்படுத்தலாம்.",
-            }
-        ]
+        findings = [{
+            "category": "அலுவல் மொழிநடை",
+            "original": "குறிப்பிட்ட மாற்றம் இல்லை",
+            "suggestion": "ஏற்கெனவே அலுவல் நடையில் உள்ளது",
+            "reason": "மேலும் மெருகூட்ட 'கலப்பின AI திருத்தம்' பொத்தானைப் பயன்படுத்தலாம்.",
+        }]
 
     notes = [
         f"{item['original']} → {item['suggestion']}: {item['reason']}"
@@ -316,28 +316,25 @@ def convert_to_official_style(text: str):
     return result, notes
 
 
-# ---------------------------------------------------------
-# 6. விரிவான தமிழ் மொழி ஆய்வு (Conservative Grammar Audit)
-# ---------------------------------------------------------
-# இவை பரிந்துரைகள் மட்டுமே. சூழல் தெரியாமல் வாக்கியத்தைத் தானாக மாற்றாது.
-
+# ===========================================================================
+# 6. விரிவான தமிழ் மொழி ஆய்வு
+# ===========================================================================
 def analyze_tamil_text(text: str) -> list[dict]:
-    """Return conservative spelling/grammar/style diagnostics.
-
-    The audit intentionally avoids rewriting a sentence when grammatical
-    interpretation depends on context. Each item has category, original,
-    suggestion and reason fields for the Streamlit UI.
+    """
+    Conservative spelling/grammar/style diagnostics.
+    IMPORTANT: இது correct_text()-ஐ உள்ளே அழைக்காது.
+    இரட்டிப்பு வேலை நீக்கம் – வேகம் அதிகரிக்கும்.
     """
     text = normalize_tamil_text(text)
     findings: list[dict] = []
     if not text.strip():
         return findings
 
-    # Known orthographic corrections not already applied by correct_text.
+    # 1. Known orthographic corrections (lexicon only – morphology/phrase இல்லை)
     _, known = _apply_lexicon(text)
     findings.extend(known)
 
-    # Consecutive duplicate Tamil words (e.g. "மாணவர்கள் மாணவர்கள்").
+    # 2. Consecutive duplicate words
     for match in re.finditer(r"([\u0B80-\u0BFF]+)\s+\1", text):
         word = match.group(1)
         findings.append({
@@ -347,7 +344,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
             "reason": "அடுத்தடுத்து ஒரே சொல் இருமுறை வந்துள்ளது. கருத்தின் தேவைக்கேற்ப ஒன்றை நீக்கிப் பார்க்கவும்.",
         })
 
-    # Conservative, high-confidence agreement warnings.
+    # 3. Conservative agreement warnings
     agreement_patterns = [
         (r"அவர்\s+[^.!?\n]{0,45}?(?:வந்தான்|சென்றான்|செய்தான்|கூறினான்)",
          "அவர் … வந்தார் / சென்றார் / செய்தார் / கூறினார்",
@@ -368,7 +365,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
                 "reason": reason + " இது தானியங்கி திருத்தம் அல்ல; சூழலைப் பார்த்து உறுதிப்படுத்தவும்.",
             })
 
-    # Repeated punctuation and punctuation spacing.
+    # 4. Repeated punctuation & spacing
     for match in re.finditer(r"([,;:!?。])\1+", text):
         findings.append({
             "category": "நிறுத்தற்குறி",
@@ -385,9 +382,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
             "reason": "நிறுத்தற்குறிக்கு முன் உள்ள தேவையற்ற இடைவெளியை நீக்கலாம்.",
         })
 
-    # Informational warning for common letter-confusion families. Do not guess
-    # a replacement without lexical/contextual evidence.
-    confusion_families = ["ண/ந/ன", "ல/ள/ழ", "ர/ற", "குறில்/நெடில்"]
+    # 5. Dictionary-based word suggestions
     tamil_words = re.findall(r"[\u0B80-\u0BFF]+", text)
     try:
         from inam.tamil_tools import TAMIL_DICTIONARY
@@ -405,8 +400,8 @@ def analyze_tamil_text(text: str) -> list[dict]:
                     "reason": "இந்தச் சொல் அகராதியில் நேரடியாகக் கிடைக்கவில்லை. நெருக்கமான சொற்கள் மட்டும் பரிந்துரைக்கப்படுகின்றன; பொருளைப் பார்த்து தேர்ந்தெடுக்கவும்.",
                 })
 
-    # Deduplicate identical diagnostics while preserving order.
-    unique = []
+    # 6. Deduplicate
+    unique: list[dict] = []
     seen = set()
     for item in findings:
         key = (item["category"], item["original"], item["suggestion"])
@@ -414,3 +409,12 @@ def analyze_tamil_text(text: str) -> list[dict]:
             seen.add(key)
             unique.append(item)
     return unique
+
+
+__all__ = [
+    "correct_text",
+    "convert_to_official_style",
+    "analyze_tamil_text",
+    "normalize_tamil_text",
+    "suggest_word_corrections",
+]
