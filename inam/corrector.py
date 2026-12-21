@@ -1,17 +1,11 @@
 """
-inam/corrector.py – பதிப்பு 4.2
+inam/corrector.py – பதிப்பு 4.3
 தமிழ் உரைத் திருத்தம்:
 - TamilSandhi 20 விதிகள் (12 வல்லினம் சேர்ப்பு + 8 நீக்குதல்)
 - Mayangoli mT5 சூழல் சார்ந்த திருத்தம் (optional)
 - inam/grammar_rules.py (எழுவாய்–பயனிலை இயைபு & காலப் பொருத்தம்) இணைப்பு
+- inam/dl_engine.py (Fuzzy / N-gram சொல் திருத்தம்) பாதுகாப்பான இணைப்பு
 - சொற்களஞ்சியம் + உருபனியல் + அலுவல் மொழிநடை
-- விரிவான மொழி ஆய்வு
-
-பிழை தீர்வு (4.2):
-- None / non-str return பாதுகாப்பு (TypeError நீக்கம்)
-- ஒவ்வொரு படியிலும் isinstance(..., str) சரிபார்ப்பு
-- _apply_sandhi() None-ஐத் திருப்பினால் மூல உரையைப் பாதுகாக்கும்
-- check_agreement_and_tense() பாதுகாப்பான இணைப்பு (ImportError தடுப்பு)
 """
 
 from __future__ import annotations
@@ -25,11 +19,23 @@ from functools import lru_cache
 # 0. எழுவாய்–பயனிலை & காலப் பொருத்த விதிகள் (inam/grammar_rules.py)
 # ===========================================================================
 try:
-    from inam.grammar_rules import check_agreement_and_tense
+    from inam.grammar_rules import check_agreement_and_tense, auto_correct_subject_verb
     _GRAMMAR_RULES_AVAILABLE = True
 except Exception:
     _GRAMMAR_RULES_AVAILABLE = False
     check_agreement_and_tense = None
+    auto_correct_subject_verb = None
+
+
+# ===========================================================================
+# 0.1 ஆழ்கற்றல் / Fuzzy சொல் திருத்தி (inam/dl_engine.py)
+# ===========================================================================
+try:
+    from inam.dl_engine import TamilFuzzySpellChecker
+    _DL_ENGINE_AVAILABLE = True
+except Exception:
+    _DL_ENGINE_AVAILABLE = False
+    TamilFuzzySpellChecker = None
 
 
 # ===========================================================================
@@ -123,9 +129,6 @@ TAMIL_LEXICON_CORRECTIONS: dict[str, tuple[str, str]] = {
     "பேராசியர்": ("பேராசிரியர்", "சரியான எழுத்துக்கூட்டல்."),
     "எழுத": ("எழுது", "வினைமுற்று வடிவம் 'எழுது' (அல்லது 'எழுதவும்')."),
     "பிழைகள": ("பிழைகள்", "பன்மை விகுதி 'கள்' வரவேண்டும்."),
-    "கொண்டு": ("கொண்டு", "தேவையற்ற மேற்கோள் – 'ொ' ஒற்றைக் குறியீடு."),
-    "ொ": ("ொ", "ஒற்றைக் குறியீடு 'ொ'."),
-    "ோ": ("ோ", "ஒற்றைக் குறியீடு 'ோ'."),
     "பண்ணு": ("செய்யவும்", "பேச்சுவழக்கு → அலுவல் நடை."),
     "பண்ணுங்க": ("செய்யவும்", "பேச்சுவழக்கு → அலுவல் நடை."),
     "சொல்லுங்க": ("தெரிவிக்கவும்", "பேச்சுவழக்கு → அலுவல் நடை."),
@@ -188,14 +191,14 @@ SANDHI_PATTERNS_FALLBACK: list[tuple[str, object, str]] = [
 ]
 
 
-def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
-    """
-    TamilSandhi தொகுப்பு இருந்தால் அதைப் பயன்படுத்து (20 விதிகள்).
-    None / non-str return ஆனால் மூல உரையைப் பாதுகாக்கும்.
-    """
-    if not isinstance(text, str):
-        text = "" if text is None else str(text)
+def _ensure_str(value) -> str:
+    if isinstance(value, str):
+        return value
+    return "" if value is None else str(value)
 
+
+def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
+    text = _ensure_str(text)
     findings: list[dict] = []
 
     if _TAMILSANDHI_AVAILABLE and _tamilsandhi_check is not None:
@@ -221,7 +224,6 @@ def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
         except Exception:
             pass
 
-    # Fallback – உள்ளூர் 4 விதிகள்
     result = text
     for pattern, repl_fn, reason in SANDHI_PATTERNS_FALLBACK:
         try:
@@ -239,9 +241,7 @@ def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
             result = re.sub(pattern, repl_fn, result)
         except Exception:
             continue
-    if not isinstance(result, str):
-        result = text
-    return result, findings
+    return _ensure_str(result), findings
 
 
 # ===========================================================================
@@ -257,15 +257,6 @@ OFFICIAL_STYLE_RULES: list[tuple[str, str, str]] = [
     ("கலந்துகொள்ள வேண்டும்", "கலந்துகொள்ளுமாறு அறிவுறுத்தப்படுகிறது", "அறிவுறுத்தல் சார்ந்த அலுவல் மொழிநடை."),
     ("சமர்ப்பிக்க வேண்டும்", "சமர்ப்பிக்குமாறு கேட்டுக்கொள்ளப்படுகிறது", "அலுவல் கோரிக்கை நடை."),
 ]
-
-
-# ===========================================================================
-# Internal pipeline – அனைத்தும் str உறுதிப்படுத்தல்
-# ===========================================================================
-def _ensure_str(value) -> str:
-    if isinstance(value, str):
-        return value
-    return "" if value is None else str(value)
 
 
 def _apply_lexicon(text: str) -> tuple[str, list[dict]]:
@@ -391,34 +382,35 @@ def correct_text(text: str) -> tuple[str, list[dict]]:
     தீர்மானிக்கக்கூடிய உயர்-நம்பிக்கை விதிகளைப் பயன்படுத்து.
     ஒவ்வொரு படியிலும் result நிச்சயம் str என உறுதிப்படுத்தப்படுகிறது.
     """
-    if text is None:
-        text = ""
-    if not isinstance(text, str):
-        text = str(text)
-    text = normalize_tamil_text(text)
+    text = normalize_tamil_text(_ensure_str(text))
     findings: list[dict] = []
 
     # 1. Lexicon
     result, lex_findings = _apply_lexicon(text)
-    result = _ensure_str(result)
     findings.extend(lex_findings)
 
     # 2. Morphology
     result, morph_findings = _apply_morphology(result)
-    result = _ensure_str(result)
     findings.extend(morph_findings)
 
     # 3. Phrases
     result, phrase_findings = _apply_phrases(result, PHRASE_RULES, "சொற்றொடர் / சொல் இணைப்பு")
-    result = _ensure_str(result)
     findings.extend(phrase_findings)
 
     # 4. Sandhi – TamilSandhi (20 விதிகள்) அல்லது fallback
     result, sandhi_findings = _apply_sandhi(result)
-    result = _ensure_str(result)
     findings.extend(sandhi_findings)
 
-    # 5. Mayangoli – mT5 (optional)
+    # 5. Subject-Verb auto-correction (safe suffix rewrite)
+    if _GRAMMAR_RULES_AVAILABLE and auto_correct_subject_verb is not None:
+        try:
+            result, sv_findings = auto_correct_subject_verb(result)
+            result = _ensure_str(result)
+            findings.extend(sv_findings)
+        except Exception:
+            result = _ensure_str(result)
+
+    # 6. Mayangoli – mT5 (optional)
     if _MAYANGOLI_AVAILABLE:
         try:
             result, maya_findings = mayangoli_correct(result)
@@ -427,7 +419,7 @@ def correct_text(text: str) -> tuple[str, list[dict]]:
         except Exception:
             result = _ensure_str(result)
 
-    # 6. Whitespace – result நிச்சயம் str
+    # 7. Whitespace
     result = _ensure_str(result)
     try:
         normalized = re.sub(r"[ \t]{2,}", " ", result)
@@ -442,7 +434,7 @@ def correct_text(text: str) -> tuple[str, list[dict]]:
         })
         result = normalized
 
-    # 7. Punctuation
+    # 8. Punctuation
     result = _ensure_str(result)
     try:
         punct_fixed = re.sub(r"\s+([,.;:!?])", r"\1", result)
@@ -463,7 +455,6 @@ def correct_text(text: str) -> tuple[str, list[dict]]:
 def convert_to_official_style(text: str) -> tuple[str, list[str]]:
     text = _ensure_str(text)
     result, findings = _apply_phrases(text, OFFICIAL_STYLE_RULES, "அலுவல் மொழிநடை")
-    result = _ensure_str(result)
 
     if not findings:
         findings = [{
@@ -483,18 +474,15 @@ def convert_to_official_style(text: str) -> tuple[str, list[str]]:
 def analyze_tamil_text(text: str) -> list[dict]:
     """
     Conservative spelling/grammar/style diagnostics.
-    IMPORTANT: correct_text()-ஐ உள்ளே அழைக்காது (இரட்டிப்பு நீக்கம்).
     """
     if text is None:
         return []
-    if not isinstance(text, str):
-        text = str(text)
-    text = normalize_tamil_text(text)
+    text = normalize_tamil_text(_ensure_str(text))
     findings: list[dict] = []
     if not text.strip():
         return findings
 
-    # 1. Known orthographic corrections (lexicon only)
+    # 1. Known orthographic corrections
     _, known = _apply_lexicon(text)
     findings.extend(known)
 
@@ -517,7 +505,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
         except Exception:
             pass
 
-    # 4. Conservative agreement warnings (Regex fallback / கூடுதல் சரிபார்ப்பு)
+    # 4. Conservative agreement warnings (Regex fallback)
     agreement_patterns = [
         (r"அவர்\s+[^.!?\n]{0,45}?(?:வந்தான்|சென்றான்|செய்தான்|கூறினான்)",
          "அவர் … வந்தார் / சென்றார் / செய்தார் / கூறினார்",
@@ -559,282 +547,41 @@ def analyze_tamil_text(text: str) -> list[dict]:
         known_words = set(TAMIL_DICTIONARY)
     except Exception:
         known_words = set()
-    for word in tamil_words:
-        if known_words and word not in known_words and len(word) >= 4:
-            suggestions = suggest_word_corrections(word, limit=2, score_cutoff=88)
-            if suggestions:
+
+    if _DL_ENGINE_AVAILABLE and TamilFuzzySpellChecker is not None and known_words:
+        try:
+            fuzzy_checker = TamilFuzzySpellChecker(word_list=known_words)
+            for item in fuzzy_checker.check_paragraph(text):
                 findings.append({
-                    "category": "அகராதி அடிப்படையிலான சொல் பரிந்துரை",
-                    "original": word,
-                    "suggestion": " / ".join(item["word"] for item in suggestions),
-                    "reason": "இந்தச் சொல் அகராதியில் நேரடியாகக் கிடைக்கவில்லை. நெருக்கமான சொற்கள் மட்டும் பரிந்துரைக்கப்படுகின்றன.",
+                    "category": "சொல் திருத்தம் (Fuzzy / N-gram)",
+                    "original": item["word"],
+                    "suggestion": " / ".join(item["suggestions"]),
+                    "reason": "அகராதி அடிப்படையிலான நெருக்கமான சொற்கள் பரிந்துரைக்கப்படுகின்றன.",
                 })
+        except Exception:
+            pass
+    else:
+        for word in tamil_words:
+            if known_words and word not in known_words and len(word) >= 4:
+                suggestions = suggest_word_corrections(word, limit=2, score_cutoff=88)
+                if suggestions:
+                    findings.append({
+                        "category": "அகராதி அடிப்படையிலான சொல் பரிந்துரை",
+                        "original": word,
+                        "suggestion": " / ".join(item["word"] for item in suggestions),
+                        "reason": "இந்தச் சொல் அகராதியில் நேரடியாகக் கிடைக்கவில்லை. நெருக்கமான சொற்கள் மட்டும் பரிந்துரைக்கப்படுகின்றன.",
+                    })
 
     # 7. Deduplicate
     unique: list[dict] = []
     seen = set()
     for item in findings:
-        key = (item["category"], item["original"], item["suggestion"])
+        key = (item.get("category", ""), item.get("original", ""), item.get("suggestion", ""))
         if key not in seen:
             seen.add(key)
             unique.append(item)
     return unique
-"""
-inam/grammar_rules.py – பதிப்பு 2.0
-எழுவாய் – பயனிலை இயைபு (Subject-Verb Agreement) &
-காலம் – வினைமுற்றுப் பொருத்தம் (Tense Consistency):
 
-1. விதிமுறை அடிப்படையிலான கண்டறிதல் (Rule-based Detection)
-2. வினைமுற்று விகுதி தானியங்கி திருத்தி (Safe Suffix Rewriting)
-   எ.கா: 'நான் புத்தகம் வாசிக்கிறோம்' -> 'நான் புத்தகம் வாசிக்கிறேன்'
-3. Optional Char-level N-gram ML Hook (LogisticRegression மாதிரி இருந்தால்)
-"""
-
-from __future__ import annotations
-
-import re
-
-# ===========================================================================
-# 1. காலக் குறிப்புச் சொற்கள் & திணை–பால்–எண்–இட விகுதிகள்
-# ===========================================================================
-TENSE_RELATED_WORDS: dict[str, list[str]] = {
-    "past": [
-        "நேற்று", "நேற்றைய", "முந்தினம்", "முன்பு",
-        "கடந்த", "முன்னர்", "ஏற்கனவே",
-    ],
-    "present": [
-        "இன்று", "இப்பொழுது", "இப்போது", "இன்றைக்கு",
-        "தற்போது", "தற்போதைய", "இவ்வேளையில்",
-    ],
-    "future": [
-        "நாளை", "நாளைக்கு", "எதிர்காலம்", "எதிர்வரும்",
-        "எதிர்காலத்தில்", "பின்னர்", "அடுத்த",
-    ],
-}
-
-TENSE_ENDING_WORDS: dict[str, dict[str, list[str]]] = {
-    "past": {
-        "நான்": ["தேன்", "றேன்", "னேன்", "டேன்"],
-        "நாம்": ["தோம்", "றோம்", "னோம்", "டோம்"],
-        "நாங்கள்": ["தோம்", "றோம்", "னோம்", "டோம்"],
-        "நீ": ["தாய்", "றாய்", "னாய்", "டாய்"],
-        "நீங்கள்": ["தீர்கள்", "றீர்கள்", "னீர்கள்", "டீர்கள்"],
-        "அவன்": ["தான்", "றான்", "னான்", "டான்"],
-        "அவள்": ["தாள்", "றாள்", "னாள்", "டாள்"],
-        "அவர்": ["தார்", "றார்", "னார்", "டார்"],
-        "அவர்கள்": ["தார்கள்", "றார்கள்", "னார்கள்", "டனர்", "டார்கள்"],
-        "அது": ["தது", "றது", "யது", "டது"],
-        "அவை": ["தன", "றன", "டின", "டன"],
-        "அவைகள்": ["தன", "றன", "டின", "டன"],
-    },
-    "present": {
-        "நான்": ["கிறேன்", "கின்றேன்"],
-        "நாம்": ["கிறோம்", "கின்றோம்"],
-        "நாங்கள்": ["கிறோம்", "கின்றோம்"],
-        "நீ": ["கிறாய்", "கின்றாய்"],
-        "நீங்கள்": ["கிறீர்கள்", "கின்றீர்கள்"],
-        "அவன்": ["கிறான்", "கின்றான்"],
-        "அவள்": ["கிறாள்", "கின்றாள்"],
-        "அவர்": ["கிறார்", "கின்றார்"],
-        "அவர்கள்": ["கிறார்கள்", "கின்றார்கள்"],
-        "அது": ["கிறது", "கின்றது"],
-        "அவை": ["கின்றன", "கிறன"],
-        "அவைகள்": ["கின்றன", "கிறன"],
-    },
-    "future": {
-        "நான்": ["பேன்", "வேன்"],
-        "நாம்": ["போம்", "வோம்"],
-        "நாங்கள்": ["போம்", "வோம்"],
-        "நீ": ["பாய்", "வாய்"],
-        "நீங்கள்": ["பீர்கள்", "வீர்கள்"],
-        "அவன்": ["பான்", "வான்"],
-        "அவள்": ["பாள்", "வாள்"],
-        "அவர்": ["பார்", "வார்"],
-        "அவர்கள்": ["பார்கள்", "வார்கள்"],
-        "அது": ["கும்", "லும்"],
-        "அவை": ["கும்", "லும்"],
-        "அவைகள்": ["கும்", "லும்"],
-    },
-}
-
-# விகுதி நேரடி மாற்ற அட்டவணை (வினைமுற்றின் அடிப்பகுதி மாறாமல் விகுதியை மட்டும் மாற்ற)
-PERSONAL_SUFFIX_MAP: dict[str, dict[str, str]] = {
-    "past": {
-        "நான்": "ேன்", "நாம்": "ோம்", "நாங்கள்": "ோம்",
-        "நீ": "ாய்", "நீங்கள்": "ீர்கள்",
-        "அவன்": "ான்", "அவள்": "ாள்", "அவர்": "ார்",
-        "அவர்கள்": "ார்கள்", "அது": "து", "அவை": "ன", "அவைகள்": "ன",
-    },
-    "present": {
-        "நான்": "ேன்", "நாம்": "ோம்", "நாங்கள்": "ோம்",
-        "நீ": "ாய்", "நீங்கள்": "ீர்கள்",
-        "அவன்": "ான்", "அவள்": "ாள்", "அவர்": "ார்",
-        "அவர்கள்": "ார்கள்", "அது": "து", "அவை": "ன", "அவைகள்": "ன",
-    },
-    "future": {
-        "நான்": "ேன்", "நாம்": "ோம்", "நாங்கள்": "ோம்",
-        "நீ": "ாய்", "நீங்கள்": "ீர்கள்",
-        "அவன்": "ான்", "அவள்": "ாள்", "அவர்": "ார்",
-        "அவர்கள்": "ார்கள்",
-    },
-}
-
-TENSE_LABELS = {
-    "past": "இறந்தகாலம்",
-    "present": "நிகழ்காலம்",
-    "future": "எதிர்காலம்",
-}
-
-# விகுதிகளை நீளமான வரிசையில் அடுக்குதல் (எ.கா: 'கின்றார்கள்' -> 'கிறார்கள்' -> 'கிறேன்')
-_ALL_ENDINGS_SORTED: list[tuple[str, str]] = sorted(
-    [
-        (end, tense)
-        for tense, pmap in TENSE_ENDING_WORDS.items()
-        for ends in pmap.values()
-        for end in ends
-    ],
-    key=lambda x: len(x[0]),
-    reverse=True,
-)
-from inam.dl_engine import (
-    clean_tamil_text,
-    check_subject_verb_agreement,
-    OptionalDeepLearningCorrector,
-)
-
-# உங்கள் correct_text() அல்லது analyze_text() செயலியின் உள்ளே:
-agreement_issues = check_subject_verb_agreement(text)
-for item in agreement_issues:
-    # findings / suggestions பட்டியலில் சேர்க்கவும்
-    suggestions.append({
-        "type": "இலக்கண இயைபு (Subject-Verb Agreement)",
-        "wrong": item["original"],
-        "correct": item["suggested"],
-        "reason": item["rule"]
-    })
-
-def _detect_tense_from_adverb(tokens: list[str]) -> str | None:
-    for tense, words in TENSE_RELATED_WORDS.items():
-        if any(w in tokens for w in words):
-            return tense
-    return None
-
-
-def _detect_verb_tense_and_suffix(verb: str) -> tuple[str | None, str | None]:
-    for end, tense in _ALL_ENDINGS_SORTED:
-        if verb.endswith(end):
-            return tense, end
-    return None, None
-
-
-def _find_subject_pronoun(tokens: list[str]) -> str | None:
-    all_pronouns = list(TENSE_ENDING_WORDS["present"].keys())
-    for tok in tokens:
-        if tok in all_pronouns:
-            return tok
-    return None
-
-
-def _rewrite_verb_suffix(verb: str, verb_tense: str, matched_suffix: str, subject: str) -> str | None:
-    """
-    வினைமுற்றின் கால இடைநிலை (எ.கா: கிற, த, ற, ன, வ) மாறாமல்,
-    தவறான பால்/எண்/இட விகுதியை மட்டும் மாற்றித் திருத்தும்.
-    எ.கா: 'வாசிக்கிறோம்' (நான்) -> 'வாசிக்கிறேன்'
-          'வாசிக்கிறான்' (அவள்) -> 'வாசிக்கிறாள்'
-    """
-    if verb_tense not in PERSONAL_SUFFIX_MAP:
-        return None
-    target_personal = PERSONAL_SUFFIX_MAP[verb_tense].get(subject)
-    if not target_personal:
-        return None
-
-    # 'கிறேன்' / 'கிறோம்' போன்ற நிகழ்கால விகுதிகள்
-    if verb_tense == "present":
-        if "கின்ற" in matched_suffix:
-            stem = verb[:-len(matched_suffix)]
-            return f"{stem}கின்ற{target_personal}"
-        if "கிற" in matched_suffix:
-            stem = verb[:-len(matched_suffix)]
-            return f"{stem}கிற{target_personal}"
-
-    # இறந்தகாலம் / எதிர்காலம்: கடைசி உயிர்மெய் + ன்/ம்/ய்/ர்/ள்/ர்கள் பகுதியை மட்டும் மாற்றுதல்
-    for old_end in ("ார்கள்", "ீர்கள்", "ேன்", "ோம்", "ாய்", "ான்", "ாள்", "ார்"):
-        if verb.endswith(old_end):
-            stem = verb[:-len(old_end)]
-            return f"{stem}{target_personal}"
-
-    return None
-
-
-def check_agreement_and_tense(text: str) -> list[dict]:
-    """
-    வாக்கியங்களைப் பிரித்து எழுவாய்–பயனிலை இயைபு மற்றும்
-    காலப் பொருத்தப் பிழைகளைத் திருத்தப் பரிந்துரையுடன் திருப்பித் தரும்.
-    """
-    findings: list[dict] = []
-    sentences = [s.strip() for s in re.split(r"[.!?।]+", text) if s.strip()]
-
-    for sent in sentences:
-        tokens = re.findall(r"[\u0B80-\u0BFF]+", sent)
-        if len(tokens) < 2:
-            continue
-
-        subject = _find_subject_pronoun(tokens)
-        verb = tokens[-1]
-        verb_tense, matched_suffix = _detect_verb_tense_and_suffix(verb)
-        actual_tense = _detect_tense_from_adverb(tokens)
-
-        if not verb_tense or not matched_suffix:
-            continue
-
-        # 1. காலப் பொருத்தப் பிழை (Tense Error)
-        if actual_tense and actual_tense != verb_tense:
-            findings.append({
-                "category": "காலப் பொருத்தப் பிழை (Tense)",
-                "original": verb,
-                "suggestion": f"{TENSE_LABELS[actual_tense]} வினைமுற்று",
-                "reason": (
-                    f"வாக்கியத்தில் உள்ள காலச் சொல்லின்படி இது "
-                    f"'{TENSE_LABELS[actual_tense]}' ஆக இருக்க வேண்டும்; "
-                    f"ஆனால் '{verb}' என்பது '{TENSE_LABELS[verb_tense]}' வடிவத்தில் உள்ளது."
-                ),
-            })
-
-        # 2. எழுவாய் – பயனிலை இயைபுப் பிழை + தானியங்கி வினைமுற்றுப் பரிந்துரை
-        if subject:
-            target_tense = actual_tense or verb_tense
-            valid_endings = TENSE_ENDING_WORDS[target_tense].get(subject, [])
-            if valid_endings and not any(verb.endswith(e) for e in valid_endings):
-                rewritten = _rewrite_verb_suffix(verb, verb_tense, matched_suffix, subject)
-                suggestion_text = rewritten if rewritten else f"{', '.join(valid_endings[:2])} என முடிய வேண்டும்"
-                findings.append({
-                    "category": "எழுவாய்–பயனிலை இயைபு (Agreement)",
-                    "original": f"{subject} ... {verb}",
-                    "suggestion": suggestion_text,
-                    "reason": (
-                        f"'{subject}' என்ற எழுவாய்க்கு "
-                        f"'{TENSE_LABELS[target_tense]}' வினைமுற்று விகுதி பொருந்தவில்லை."
-                    ),
-                })
-
-    return findings
-
-
-def auto_correct_subject_verb(text: str) -> tuple[str, list[dict]]:
-    """
-    உரையில் உள்ள வாக்கியங்களின் எழுவாய்–பயனிலை விகுதியை மட்டும்
-    பாதுகாப்பாகத் தானாகவே திருத்தித் தரும்.
-    """
-    findings = check_agreement_and_tense(text)
-    corrected = text
-    for item in findings:
-        if item["category"] == "எழுவாய்–பயனிலை இயைபு (Agreement)":
-            parts = item["original"].split(" ... ")
-            if len(parts) == 2 and "என முடிய" not in item["suggestion"]:
-                old_verb = parts[1]
-                new_verb = item["suggestion"]
-                corrected = corrected.replace(old_verb, new_verb, 1)
-    return corrected, findings
 
 __all__ = [
     "correct_text",
