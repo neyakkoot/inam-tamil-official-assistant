@@ -1,5 +1,8 @@
 import re
-from typing import List, Dict, Tuple, Optional
+from difflib import get_close_matches
+from collections import defaultdict
+from typing import List, Dict, Tuple, Optional, Set
+
 
 # ==============================================================================
 # 1. தமிழ் உரை தூய்மைப்படுத்தல் (source: 7 & 8)
@@ -46,25 +49,11 @@ def align_and_label(incorrect_sent: str, correct_sent: str) -> Tuple[List[str], 
 # ==============================================================================
 # 3. எண்-இட-பால் வழு (Subject-Verb Agreement) அடிப்படைத் தரவு (source: 6)
 # ==============================================================================
-AGREEMENT_PATTERNS: List[Tuple[str, str, str]] = [
-    # தன்மை ஒருமை (நான்)
-    (r"\bநான்\b(.*?)(வாசிக்கிறோம்|சாப்பிடுகிறோம்|விளையாடுகிறோம்|கேட்கிறோம்|எழுதுகிறோம்|செல்கிறோம்)", r"நான்\1" + "வேன் (எ.கா: வாசிக்கிறேன்)"),
-    # முன்னிலை ஒருமை (நீ)
-    (r"\bநீ\b(.*?)(சாப்பிடுகிறேன்|வாசிக்கிறேன்|விளையாடுகிறேன்)", r"நீ\1" + "ஆய் (எ.கா: சாப்பிடுகிறாய்)"),
-    # ஆண்பால் ஒருமை (அவன்)
-    (r"\bஅவன்\b(.*?)(விளையாடுகிறோம்|வாசிக்கிறோம்|எழுதுகிறோம்)", r"அவன்\1" + "ஆன் (எ.கா: விளையாடுகிறான்)"),
-    # பெண்பால் ஒருமை (அவள்)
-    (r"\bஅவள்\b(.*?)(எழுதுகிறார்கள்|வாசிக்கிறார்கள்|பாடுகிறார்கள்)", r"அவள்\1" + "ஆள் (எ.கா: எழுதுகிறாள்)"),
-    # தன்மைப் பன்மை (நாங்கள்)
-    (r"\bநாங்கள்\b(.*?)(கேட்கிறேன்|வாசிக்கிறேன்|செல்கிறேன்)", r"நாங்கள்\1" + "ஓம் (எ.கா: கேட்கிறோம்)"),
-]
-
-
 def check_subject_verb_agreement(sentence: str) -> List[Dict[str, str]]:
     """
     source: 6 தரவுத்தள அடிப்படையில் எழுவாய்-பயனிலை இயைபுப் பிழைகளைக் கண்டறியும்.
     """
-    issues = []
+    issues: List[Dict[str, str]] = []
     tokens = tokenize_tamil_sentence(sentence)
     if len(tokens) < 2:
         return issues
@@ -72,33 +61,110 @@ def check_subject_verb_agreement(sentence: str) -> List[Dict[str, str]]:
     subject = tokens[0]
     verb = tokens[-1]
 
-    # துல்லியமான விதி அடிப்படையிலான திருத்தம்
     rules = {
-        "நான்": ("ிறேன்", "கிறேன்"),
-        "நாங்கள்": ("ிறோம்", "கிறோம்"),
-        "நீ": ("ிறாய்", "கிறாய்"),
-        "அவன்": ("ிறான்", "கிறான்"),
-        "அவள்": ("ிறாள்", "கிறாள்"),
-        "அவர்கள்": ("ிறார்கள்", "கிறார்கள்"),
+        "நான்": "கிறேன்",
+        "நாங்கள்": "கிறோம்",
+        "நீ": "கிறாய்",
+        "அவன்": "கிறான்",
+        "அவள்": "கிறாள்",
+        "அவர்கள்": "கிறார்கள்",
     }
 
+    suffixes = ("கிறேன்", "கிறோம்", "கிறாய்", "கிறான்", "கிறாள்", "கிறார்கள்")
+
     if subject in rules:
-        expected_suffix, _ = rules[subject]
-        if verb.endswith(("கிறேன்", "கிறோம்", "கிறாய்", "கிறான்", "கிறாள்", "கிறார்கள்")):
-            if not verb.endswith(expected_suffix):
-                # அடிச்சொல்லைப் பிரித்துச் சரியான விகுதி இணைத்தல்
-                stem = re.sub(r"(கிறேன்|கிறோம்|கிறாய்|கிறான்|கிறாள்|கிறார்கள்)$", "", verb)
-                suggested_verb = stem + "க" + expected_suffix
-                issues.append({
-                    "original": verb,
-                    "suggested": suggested_verb,
-                    "rule": f"எழுவாய்-பயனிலை இயைபு ('{subject}' -> '-{expected_suffix}')"
-                })
+        expected_suffix = rules[subject]
+        if verb.endswith(suffixes) and not verb.endswith(expected_suffix):
+            stem = re.sub(r"(கிறேன்|கிறோம்|கிறாய்|கிறான்|கிறாள்|கிறார்கள்)$", "", verb)
+            suggested_verb = stem + expected_suffix
+            issues.append({
+                "original": verb,
+                "suggested": suggested_verb,
+                "rule": f"எழுவாய்-பயனிலை இயைபு ('{subject}' -> '-{expected_suffix}')"
+            })
+
     return issues
 
 
 # ==============================================================================
-# 4. ஆழ்கற்றல் மாதிரிகள் (BERT / mT5 / BiLSTM) விருப்பத் தேர்வு இணைப்பு
+# 4. Fuzzy Matching + Character N-gram Spell Checker (source: 9)
+# ==============================================================================
+class TamilFuzzySpellChecker:
+    """
+    source: 9-இல் உள்ள Fuzzy (difflib) மற்றும் N-gram சொல் திருத்த நுட்பம்.
+    காற்புள்ளியால் பிரிக்கப்பட்ட வரிகளையும் தூய்மைப்படுத்தித் தமிழ்ச்சொற்களை மட்டும் ஏற்றும்.
+    """
+    def __init__(self, word_list: Optional[Set[str]] = None, n: int = 2):
+        self.n = n
+        self.word_list: Set[str] = set()
+        self.ngram_index: Dict[str, Set[str]] = defaultdict(set)
+        if word_list:
+            self.add_words(word_list)
+
+    def _generate_ngrams(self, word: str) -> List[str]:
+        if len(word) < self.n:
+            return [word]
+        return [word[i:i + self.n] for i in range(len(word) - self.n + 1)]
+
+    def add_words(self, words: Set[str]) -> None:
+        for raw_word in words:
+            for w in re.findall(r"[\u0B80-\u0BFF]+", str(raw_word)):
+                if len(w) >= 2 and w not in self.word_list:
+                    self.word_list.add(w)
+                    for ng in self._generate_ngrams(w):
+                        self.ngram_index[ng].add(w)
+
+    def load_from_files(self, file_paths: List[str]) -> None:
+        loaded_words: Set[str] = set()
+        for path in file_paths:
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        loaded_words.add(line)
+            except FileNotFoundError:
+                continue
+        self.add_words(loaded_words)
+
+    def suggest(self, word: str, max_suggestions: int = 3, cutoff: float = 0.7) -> List[str]:
+        word = word.strip()
+        if not word or word in self.word_list:
+            return []
+
+        # 1. Fuzzy matching (difflib)
+        matches = get_close_matches(word, self.word_list, n=max_suggestions, cutoff=cutoff)
+        if matches:
+            return matches
+
+        # 2. N-gram scoring
+        scores: Dict[str, int] = defaultdict(int)
+        for ng in self._generate_ngrams(word):
+            for candidate in self.ngram_index.get(ng, ()):
+                scores[candidate] += 1
+
+        if not scores:
+            return []
+
+        sorted_candidates = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+        return [cand for cand, _ in sorted_candidates[:max_suggestions]]
+
+    def check_paragraph(self, paragraph: str) -> List[Dict[str, object]]:
+        words = re.findall(r"[\u0B80-\u0BFF]+", paragraph)
+        results: List[Dict[str, object]] = []
+        for w in words:
+            if w in self.word_list:
+                continue
+            suggestions = self.suggest(w)
+            if suggestions:
+                results.append({
+                    "word": w,
+                    "suggestions": suggestions,
+                    "method": "Fuzzy/N-gram"
+                })
+        return results
+
+
+# ==============================================================================
+# 5. ஆழ்கற்றல் மாதிரிகள் (BERT / mT5 / BiLSTM) விருப்பத் தேர்வு இணைப்பு
 # ==============================================================================
 class OptionalDeepLearningCorrector:
     """
@@ -138,17 +204,15 @@ class OptionalDeepLearningCorrector:
             return self.mt5_tokenizer.decode(output_ids[0], skip_special_tokens=True)
         except Exception:
             return None
-from inam.dl_engine import TamilFuzzySpellChecker
 
-# ஒருமுறை மட்டும் அகராதியை ஏற்றி வைத்துக்கொள்ளவும் (உதா: உங்கள்现有 dictionary set அல்லது .txt கோப்புகள்)
-fuzzy_checker = TamilFuzzySpellChecker(word_list=your_tamil_word_set)
 
-# உரை திருத்தும் போது:
-fuzzy_issues = fuzzy_checker.check_paragraph(text)
-for item in fuzzy_issues:
-    suggestions.append({
-        "type": "சொல் திருத்தம் (Fuzzy / N-gram)",
-        "wrong": item["word"],
-        "correct": item["suggestions"][0],
-        "alternatives": item["suggestions"],
-    })
+# ==============================================================================
+# சோதனைப் பயன்பாடு (தனித்து இயக்கினால் மட்டும் இயங்கும்)
+# ==============================================================================
+if __name__ == "__main__":
+    sample_dict = {"வணக்கம்", "எப்படி", "நேசிக்கிறேன்", "நான்", "புத்தகம்", "வாசிக்கிறேன்"}
+    fuzzy_checker = TamilFuzzySpellChecker(word_list=sample_dict)
+
+    sample_text = "வணக்கம எப்படீ நான் புத்தகம் வாசிக்கிறோம்"
+    print("இயைபுப் பிழைகள்:", check_subject_verb_agreement(sample_text))
+    print("சொல் திருத்தங்கள்:", fuzzy_checker.check_paragraph(sample_text))
