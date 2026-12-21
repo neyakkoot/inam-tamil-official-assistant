@@ -1,0 +1,290 @@
+/* =========================================================
+   இனம் – தமிழ் அலுவல் உதவி (Inam Theme CSS)
+   File: assets/style.css
+   ========================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;500;600;700;800&display=swap');
+
+:root {
+    --inam-green: #144535;
+    --inam-green-2: #1f6049;
+    --inam-green-soft: #eaf3ee;
+    --inam-gold: #c59a45;
+    --inam-gold-soft: #fbf5e6;
+    --inam-ink: #1e2e28;
+    --inam-muted: #5c6d65;
+    --inam-paper: #f4f7f4;
+    --inam-card: #ffffff;
+    --inam-line: #d6e2da;
+    --inam-shadow: 0 6px 20px rgba(20, 69, 53, 0.06);
+    --inam-shadow-hover: 0 10px 26px rgba(20, 69, 53, 0.11);
+}
+
+/* தமிழ் எழுத்துரு பாதுகாப்பு (Tamil glyph safety) */
+html, body, [class*="css"], button, input, textarea, select,
+[data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"] {
+    font-family: "Noto Sans Tamil", "Latha", "Marutham", sans-serif !important;
+    letter-spacing: normal !important;
+    font-kerning: normal;
+}
+
+body, .stApp {
+    color: var(--inam-ink);
+    line-height: 1.8;
+    background: linear-gradient(160deg, #eff5f0 0%, #fafcfa 45%, #f1f5f2 100%);
+}
+
+/* முதன்மை உள்ளடக்கப் பகுதி */
+.block-container {
+    max-width: 1320px;
+    padding-top: 1.6rem;
+    padding-bottom: 3.4rem;
+}
+
+/* தலைப்புகள் */
+.block-container h1,
+.block-container h2,
+.block-container h3,
+.block-container h4 {
+    color: var(--inam-green);
+    letter-spacing: normal !important;
+    line-height: 1.65 !important;
+    padding-top: 0.08em;
+    padding-bottom: 0.08em;
+    overflow: visible;
+    font-weight: 700;
+}
+
+.block-container h1 {
+    font-size: clamp(1.7rem, 2.5vw, 2.4rem);
+    border-bottom: 3px solid var(--inam-gold);
+    display: inline-block;
+    padding-bottom: 6px;
+}
+
+.block-container h2 { font-size: clamp(1.35rem, 2vw, 1.8rem); }
+.block-container h3 { font-size: 1.22rem; }
+
+.block-container p,
+.block-container li,
+.block-container label,
+.block-container [data-testid="stMarkdownContainer"] {
+    line-height: 1.9 !important;
+}
+
+.block-container [data-testid="stCaptionContainer"] {
+    color: var(--inam-muted);
+    line-height: 1.75 !important;
+}
+
+/* முத்திரைப் படம் (Header Stamp) */
+.stImage img, [data-testid="stImage"] img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    max-height: 145px;
+    height: auto;
+    object-fit: contain;
+    border-radius: 12px;
+    border: 2px solid var(--inam-gold);
+    padding: 4px;
+    background: #fff;
+    box-shadow: var(--inam-shadow);
+}
+
+/* அறிவிப்புப் பெட்டிகள் (Alerts / Info panels) */
+div[data-testid="stAlert"] {
+    border: 1px solid #cfe0d5;
+    border-left: 5px solid var(--inam-gold);
+    border-radius: 14px;
+    background: linear-gradient(90deg, var(--inam-green-soft) 0%, #f8fbf9 100%);
+    box-shadow: var(--inam-shadow);
+    padding: 1rem 1.2rem;
+}
+
+div[data-testid="stAlert"] p {
+    line-height: 1.9 !important;
+    margin-bottom: 0;
+}
+
+/* தாவல்கள் (Tabs) */
+div[data-testid="stTabs"] [data-baseweb="tab-list"] {
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--inam-line);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: var(--inam-shadow);
+    flex-wrap: wrap;
+    height: auto;
+    overflow: visible;
+}
+
+div[data-testid="stTabs"] button[role="tab"] {
+    min-height: 48px;
+    height: auto;
+    padding: 9px 18px;
+    border-radius: 11px;
+    color: #3d5247;
+    font-weight: 600;
+    line-height: 1.65 !important;
+    white-space: normal;
+    overflow: visible;
+    border: 1px solid transparent;
+    transition: all 0.2s ease;
+}
+
+div[data-testid="stTabs"] button[role="tab"]:hover {
+    background: var(--inam-green-soft);
+    color: var(--inam-green);
+    border-color: #c7dcd0;
+}
+
+div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+    color: #ffffff;
+    background: linear-gradient(135deg, var(--inam-green) 0%, var(--inam-green-2) 100%);
+    box-shadow: 0 4px 12px rgba(20, 69, 53, 0.22);
+    border-color: var(--inam-green);
+}
+
+div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+    background: var(--inam-gold);
+    height: 3px;
+    border-radius: 4px;
+}
+
+/* பொத்தான்கள் (Buttons) */
+.stButton > button,
+.stDownloadButton > button {
+    min-height: 46px;
+    height: auto;
+    padding: 9px 16px;
+    border-radius: 11px;
+    border: 1px solid #c6d7cc;
+    background: #ffffff;
+    color: var(--inam-green);
+    font-weight: 600;
+    line-height: 1.65 !important;
+    white-space: normal;
+    transition: all 0.18s ease;
+}
+
+.stButton > button[kind="primary"],
+.stDownloadButton > button[kind="primary"] {
+    color: #ffffff;
+    background: linear-gradient(135deg, var(--inam-green) 0%, var(--inam-green-2) 100%);
+    border-color: var(--inam-green);
+    box-shadow: 0 4px 12px rgba(20, 69, 53, 0.18);
+}
+
+.stButton > button:hover,
+.stDownloadButton > button:hover {
+    transform: translateY(-1px);
+    border-color: var(--inam-gold);
+    box-shadow: var(--inam-shadow-hover);
+}
+
+/* உள்ளீட்டுப் பெட்டிகள் (Inputs & Textareas) */
+input, textarea, [data-baseweb="select"] > div {
+    border-radius: 11px !important;
+}
+
+div[data-testid="stTextInput"] input,
+div[data-testid="stTextArea"] textarea,
+div[data-testid="stNumberInput"] input {
+    border: 1.5px solid #cbd9d0;
+    background: var(--inam-card);
+    line-height: 1.9 !important;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    letter-spacing: normal !important;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+div[data-testid="stTextArea"] textarea {
+    min-height: 125px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+}
+
+div[data-testid="stTextInput"] input:focus,
+div[data-testid="stTextArea"] textarea:focus,
+div[data-testid="stNumberInput"] input:focus {
+    border-color: var(--inam-green-2);
+    box-shadow: 0 0 0 3px rgba(31, 96, 73, 0.12);
+}
+
+/* கோப்புப் பதிவேற்றி (File Uploader) */
+div[data-testid="stFileUploader"] section {
+    border: 2px dashed #9cb8a5;
+    border-radius: 15px;
+    background: #f9fcf9;
+    padding: 18px;
+    transition: all 0.2s ease;
+}
+
+div[data-testid="stFileUploader"] section:hover {
+    border-color: var(--inam-gold);
+    background: var(--inam-gold-soft);
+}
+
+/* விரிவாக்கப் பெட்டிகள் (Expanders) */
+details, div[data-testid="stExpander"] {
+    border: 1px solid var(--inam-line) !important;
+    border-radius: 14px !important;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 3px 12px rgba(20, 69, 53, 0.04);
+    overflow: visible;
+    margin-bottom: 8px;
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border-color: var(--inam-line) !important;
+    border-radius: 16px !important;
+    background: rgba(255, 255, 255, 0.88);
+    box-shadow: var(--inam-shadow);
+}
+
+/* பக்கப் பட்டி (Sidebar) */
+section[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #e8f1eb 0%, #f5f8f5 100%);
+    border-right: 1px solid #d2e0d7;
+}
+
+section[data-testid="stSidebar"] h2,
+section[data-testid="stSidebar"] h3 {
+    color: var(--inam-green);
+}
+
+section[data-testid="stSidebar"] div[data-testid="stAlert"] {
+    border-radius: 12px;
+    border-left-color: var(--inam-green-2);
+}
+
+/* அட்டவணைகள் */
+div[data-testid="stDataFrame"], table {
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: var(--inam-shadow);
+}
+
+hr {
+    border-color: var(--inam-line);
+    margin: 1.6rem 0;
+}
+
+small, .stCaption {
+    color: var(--inam-muted);
+}
+
+/* கைபேசித் திரை ஏற்பு (Responsive) */
+@media (max-width: 760px) {
+    .block-container { padding: 1rem 0.85rem 2.2rem; }
+    .block-container h1 { font-size: 1.55rem; line-height: 1.65 !important; }
+    div[data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 5px; }
+    div[data-testid="stTabs"] button[role="tab"] {
+        padding: 8px 11px;
+        font-size: 0.88rem;
+        min-height: 44px;
+    }
+}
