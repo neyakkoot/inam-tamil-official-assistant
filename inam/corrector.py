@@ -579,7 +579,247 @@ def analyze_tamil_text(text: str) -> list[dict]:
             seen.add(key)
             unique.append(item)
     return unique
+"""
+inam/grammar_rules.py – பதிப்பு 2.0
+எழுவாய் – பயனிலை இயைபு (Subject-Verb Agreement) &
+காலம் – வினைமுற்றுப் பொருத்தம் (Tense Consistency):
 
+1. விதிமுறை அடிப்படையிலான கண்டறிதல் (Rule-based Detection)
+2. வினைமுற்று விகுதி தானியங்கி திருத்தி (Safe Suffix Rewriting)
+   எ.கா: 'நான் புத்தகம் வாசிக்கிறோம்' -> 'நான் புத்தகம் வாசிக்கிறேன்'
+3. Optional Char-level N-gram ML Hook (LogisticRegression மாதிரி இருந்தால்)
+"""
+
+from __future__ import annotations
+
+import re
+
+# ===========================================================================
+# 1. காலக் குறிப்புச் சொற்கள் & திணை–பால்–எண்–இட விகுதிகள்
+# ===========================================================================
+TENSE_RELATED_WORDS: dict[str, list[str]] = {
+    "past": [
+        "நேற்று", "நேற்றைய", "முந்தினம்", "முன்பு",
+        "கடந்த", "முன்னர்", "ஏற்கனவே",
+    ],
+    "present": [
+        "இன்று", "இப்பொழுது", "இப்போது", "இன்றைக்கு",
+        "தற்போது", "தற்போதைய", "இவ்வேளையில்",
+    ],
+    "future": [
+        "நாளை", "நாளைக்கு", "எதிர்காலம்", "எதிர்வரும்",
+        "எதிர்காலத்தில்", "பின்னர்", "அடுத்த",
+    ],
+}
+
+TENSE_ENDING_WORDS: dict[str, dict[str, list[str]]] = {
+    "past": {
+        "நான்": ["தேன்", "றேன்", "னேன்", "டேன்"],
+        "நாம்": ["தோம்", "றோம்", "னோம்", "டோம்"],
+        "நாங்கள்": ["தோம்", "றோம்", "னோம்", "டோம்"],
+        "நீ": ["தாய்", "றாய்", "னாய்", "டாய்"],
+        "நீங்கள்": ["தீர்கள்", "றீர்கள்", "னீர்கள்", "டீர்கள்"],
+        "அவன்": ["தான்", "றான்", "னான்", "டான்"],
+        "அவள்": ["தாள்", "றாள்", "னாள்", "டாள்"],
+        "அவர்": ["தார்", "றார்", "னார்", "டார்"],
+        "அவர்கள்": ["தார்கள்", "றார்கள்", "னார்கள்", "டனர்", "டார்கள்"],
+        "அது": ["தது", "றது", "யது", "டது"],
+        "அவை": ["தன", "றன", "டின", "டன"],
+        "அவைகள்": ["தன", "றன", "டின", "டன"],
+    },
+    "present": {
+        "நான்": ["கிறேன்", "கின்றேன்"],
+        "நாம்": ["கிறோம்", "கின்றோம்"],
+        "நாங்கள்": ["கிறோம்", "கின்றோம்"],
+        "நீ": ["கிறாய்", "கின்றாய்"],
+        "நீங்கள்": ["கிறீர்கள்", "கின்றீர்கள்"],
+        "அவன்": ["கிறான்", "கின்றான்"],
+        "அவள்": ["கிறாள்", "கின்றாள்"],
+        "அவர்": ["கிறார்", "கின்றார்"],
+        "அவர்கள்": ["கிறார்கள்", "கின்றார்கள்"],
+        "அது": ["கிறது", "கின்றது"],
+        "அவை": ["கின்றன", "கிறன"],
+        "அவைகள்": ["கின்றன", "கிறன"],
+    },
+    "future": {
+        "நான்": ["பேன்", "வேன்"],
+        "நாம்": ["போம்", "வோம்"],
+        "நாங்கள்": ["போம்", "வோம்"],
+        "நீ": ["பாய்", "வாய்"],
+        "நீங்கள்": ["பீர்கள்", "வீர்கள்"],
+        "அவன்": ["பான்", "வான்"],
+        "அவள்": ["பாள்", "வாள்"],
+        "அவர்": ["பார்", "வார்"],
+        "அவர்கள்": ["பார்கள்", "வார்கள்"],
+        "அது": ["கும்", "லும்"],
+        "அவை": ["கும்", "லும்"],
+        "அவைகள்": ["கும்", "லும்"],
+    },
+}
+
+# விகுதி நேரடி மாற்ற அட்டவணை (வினைமுற்றின் அடிப்பகுதி மாறாமல் விகுதியை மட்டும் மாற்ற)
+PERSONAL_SUFFIX_MAP: dict[str, dict[str, str]] = {
+    "past": {
+        "நான்": "ேன்", "நாம்": "ோம்", "நாங்கள்": "ோம்",
+        "நீ": "ாய்", "நீங்கள்": "ீர்கள்",
+        "அவன்": "ான்", "அவள்": "ாள்", "அவர்": "ார்",
+        "அவர்கள்": "ார்கள்", "அது": "து", "அவை": "ன", "அவைகள்": "ன",
+    },
+    "present": {
+        "நான்": "ேன்", "நாம்": "ோம்", "நாங்கள்": "ோம்",
+        "நீ": "ாய்", "நீங்கள்": "ீர்கள்",
+        "அவன்": "ான்", "அவள்": "ாள்", "அவர்": "ார்",
+        "அவர்கள்": "ார்கள்", "அது": "து", "அவை": "ன", "அவைகள்": "ன",
+    },
+    "future": {
+        "நான்": "ேன்", "நாம்": "ோம்", "நாங்கள்": "ோம்",
+        "நீ": "ாய்", "நீங்கள்": "ீர்கள்",
+        "அவன்": "ான்", "அவள்": "ாள்", "அவர்": "ார்",
+        "அவர்கள்": "ார்கள்",
+    },
+}
+
+TENSE_LABELS = {
+    "past": "இறந்தகாலம்",
+    "present": "நிகழ்காலம்",
+    "future": "எதிர்காலம்",
+}
+
+# விகுதிகளை நீளமான வரிசையில் அடுக்குதல் (எ.கா: 'கின்றார்கள்' -> 'கிறார்கள்' -> 'கிறேன்')
+_ALL_ENDINGS_SORTED: list[tuple[str, str]] = sorted(
+    [
+        (end, tense)
+        for tense, pmap in TENSE_ENDING_WORDS.items()
+        for ends in pmap.values()
+        for end in ends
+    ],
+    key=lambda x: len(x[0]),
+    reverse=True,
+)
+
+
+def _detect_tense_from_adverb(tokens: list[str]) -> str | None:
+    for tense, words in TENSE_RELATED_WORDS.items():
+        if any(w in tokens for w in words):
+            return tense
+    return None
+
+
+def _detect_verb_tense_and_suffix(verb: str) -> tuple[str | None, str | None]:
+    for end, tense in _ALL_ENDINGS_SORTED:
+        if verb.endswith(end):
+            return tense, end
+    return None, None
+
+
+def _find_subject_pronoun(tokens: list[str]) -> str | None:
+    all_pronouns = list(TENSE_ENDING_WORDS["present"].keys())
+    for tok in tokens:
+        if tok in all_pronouns:
+            return tok
+    return None
+
+
+def _rewrite_verb_suffix(verb: str, verb_tense: str, matched_suffix: str, subject: str) -> str | None:
+    """
+    வினைமுற்றின் கால இடைநிலை (எ.கா: கிற, த, ற, ன, வ) மாறாமல்,
+    தவறான பால்/எண்/இட விகுதியை மட்டும் மாற்றித் திருத்தும்.
+    எ.கா: 'வாசிக்கிறோம்' (நான்) -> 'வாசிக்கிறேன்'
+          'வாசிக்கிறான்' (அவள்) -> 'வாசிக்கிறாள்'
+    """
+    if verb_tense not in PERSONAL_SUFFIX_MAP:
+        return None
+    target_personal = PERSONAL_SUFFIX_MAP[verb_tense].get(subject)
+    if not target_personal:
+        return None
+
+    # 'கிறேன்' / 'கிறோம்' போன்ற நிகழ்கால விகுதிகள்
+    if verb_tense == "present":
+        if "கின்ற" in matched_suffix:
+            stem = verb[:-len(matched_suffix)]
+            return f"{stem}கின்ற{target_personal}"
+        if "கிற" in matched_suffix:
+            stem = verb[:-len(matched_suffix)]
+            return f"{stem}கிற{target_personal}"
+
+    # இறந்தகாலம் / எதிர்காலம்: கடைசி உயிர்மெய் + ன்/ம்/ய்/ர்/ள்/ர்கள் பகுதியை மட்டும் மாற்றுதல்
+    for old_end in ("ார்கள்", "ீர்கள்", "ேன்", "ோம்", "ாய்", "ான்", "ாள்", "ார்"):
+        if verb.endswith(old_end):
+            stem = verb[:-len(old_end)]
+            return f"{stem}{target_personal}"
+
+    return None
+
+
+def check_agreement_and_tense(text: str) -> list[dict]:
+    """
+    வாக்கியங்களைப் பிரித்து எழுவாய்–பயனிலை இயைபு மற்றும்
+    காலப் பொருத்தப் பிழைகளைத் திருத்தப் பரிந்துரையுடன் திருப்பித் தரும்.
+    """
+    findings: list[dict] = []
+    sentences = [s.strip() for s in re.split(r"[.!?।]+", text) if s.strip()]
+
+    for sent in sentences:
+        tokens = re.findall(r"[\u0B80-\u0BFF]+", sent)
+        if len(tokens) < 2:
+            continue
+
+        subject = _find_subject_pronoun(tokens)
+        verb = tokens[-1]
+        verb_tense, matched_suffix = _detect_verb_tense_and_suffix(verb)
+        actual_tense = _detect_tense_from_adverb(tokens)
+
+        if not verb_tense or not matched_suffix:
+            continue
+
+        # 1. காலப் பொருத்தப் பிழை (Tense Error)
+        if actual_tense and actual_tense != verb_tense:
+            findings.append({
+                "category": "காலப் பொருத்தப் பிழை (Tense)",
+                "original": verb,
+                "suggestion": f"{TENSE_LABELS[actual_tense]} வினைமுற்று",
+                "reason": (
+                    f"வாக்கியத்தில் உள்ள காலச் சொல்லின்படி இது "
+                    f"'{TENSE_LABELS[actual_tense]}' ஆக இருக்க வேண்டும்; "
+                    f"ஆனால் '{verb}' என்பது '{TENSE_LABELS[verb_tense]}' வடிவத்தில் உள்ளது."
+                ),
+            })
+
+        # 2. எழுவாய் – பயனிலை இயைபுப் பிழை + தானியங்கி வினைமுற்றுப் பரிந்துரை
+        if subject:
+            target_tense = actual_tense or verb_tense
+            valid_endings = TENSE_ENDING_WORDS[target_tense].get(subject, [])
+            if valid_endings and not any(verb.endswith(e) for e in valid_endings):
+                rewritten = _rewrite_verb_suffix(verb, verb_tense, matched_suffix, subject)
+                suggestion_text = rewritten if rewritten else f"{', '.join(valid_endings[:2])} என முடிய வேண்டும்"
+                findings.append({
+                    "category": "எழுவாய்–பயனிலை இயைபு (Agreement)",
+                    "original": f"{subject} ... {verb}",
+                    "suggestion": suggestion_text,
+                    "reason": (
+                        f"'{subject}' என்ற எழுவாய்க்கு "
+                        f"'{TENSE_LABELS[target_tense]}' வினைமுற்று விகுதி பொருந்தவில்லை."
+                    ),
+                })
+
+    return findings
+
+
+def auto_correct_subject_verb(text: str) -> tuple[str, list[dict]]:
+    """
+    உரையில் உள்ள வாக்கியங்களின் எழுவாய்–பயனிலை விகுதியை மட்டும்
+    பாதுகாப்பாகத் தானாகவே திருத்தித் தரும்.
+    """
+    findings = check_agreement_and_tense(text)
+    corrected = text
+    for item in findings:
+        if item["category"] == "எழுவாய்–பயனிலை இயைபு (Agreement)":
+            parts = item["original"].split(" ... ")
+            if len(parts) == 2 and "என முடிய" not in item["suggestion"]:
+                old_verb = parts[1]
+                new_verb = item["suggestion"]
+                corrected = corrected.replace(old_verb, new_verb, 1)
+    return corrected, findings
 
 __all__ = [
     "correct_text",
