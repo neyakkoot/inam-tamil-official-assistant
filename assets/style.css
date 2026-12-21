@@ -34,11 +34,11 @@ body, .stApp {
     background: linear-gradient(160deg, #eff5f0 0%, #fafcfa 45%, #f1f5f2 100%);
 }
 
-/* முதன்மை உள்ளடக்கப் பகுதி */
+/* முதன்மை உள்ளடக்கப் பகுதி – மேல் தலைப்பு மறையாமல் இருக்க 4.5rem இடைவெளி */
 .block-container {
     max-width: 1320px;
-    padding-top: 1.6rem;
-    padding-bottom: 3.4rem;
+    padding-top: 4.5rem !important;
+    padding-bottom: 3rem !important;
 }
 
 /* தலைப்புகள் */
@@ -279,7 +279,9 @@ small, .stCaption {
 
 /* கைபேசித் திரை ஏற்பு (Responsive) */
 @media (max-width: 760px) {
-    .block-container { padding: 1rem 0.85rem 2.2rem; }
+    .block-container {
+        padding: 4rem 0.85rem 2.2rem !important;
+    }
     .block-container h1 { font-size: 1.55rem; line-height: 1.65 !important; }
     div[data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 5px; }
     div[data-testid="stTabs"] button[role="tab"] {
