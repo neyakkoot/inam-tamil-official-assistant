@@ -2,18 +2,17 @@
 app.py – இனம் – தமிழ் அலுவல் உதவி (பதிப்பு 4.4 – AI Writing Studio)
 
 முக்கிய அம்சங்கள்:
-- நவீன Cream & Emerald/Terracotta Writing Studio வடிவமைப்பு (tamilgrammar.in / tamilwriter.in பாணி)
-- இரு-பத்தி மொழித்திருத்தப் பணிமேடை (Writing Desk + AI Suggestions Panel)
+- நவீன Cream & Emerald/Terracotta Writing Studio வடிவமைப்பு
+- இரு-பத்தி மொழித்திருத்தப் பணிமேடை (Writing Desk + One-Click AI Suggestions Panel)
+- '✓ ஏற்று' (Accept One), '✕ நிராகரி' (Dismiss), '✓ அனைத்தையும் ஏற்று' (Accept All) வசதிகள்
 - நிகழ்நேர எழுத்து & சொல் எண்ணிக்கை
 - அனைத்து 6 முதன்மைத் தாவல்கள் + மூல ஆதாரங்கள் தாவல்
-- assets/style.css கோப்பு இருந்தால் அதனையும் கூடுதலாக இணைக்கும்
-- Gemini API இல்லாவிட்டாலும் offline fallback மூலம் உடனடியாகச் செயல்படும்
+- மேல் தலைப்பு மறையாமல் இருக்கப் பாதுகாப்பான padding-top இடைவெளி
 """
 
 import os
 import re
 import html as _html
-from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
@@ -70,6 +69,12 @@ CUSTOM_CSS = """
         background-color: #FAF8F5;
         color: #1E293B;
         font-family: 'Noto Sans Tamil', 'Nirmala UI', 'Latha', sans-serif;
+    }
+
+    /* மேல் தலைப்பு மறையாமல் இருக்க இடைவெளி */
+    .block-container {
+        padding-top: 4.5rem !important;
+        padding-bottom: 2.5rem !important;
     }
 
     /* மேல் பட்டை (Hero Top Navbar) */
@@ -132,7 +137,7 @@ CUSTOM_CSS = """
         border-left: 4px solid #D97706;
         border-radius: 10px;
         padding: 12px 14px;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
     }
     .suggestion-cat {
         font-size: 0.78rem;
@@ -547,7 +552,208 @@ tab_text, tab_docs, tab_typing, tab_lang_tools, tab_research, tab_guide, tab_sou
     "📚 மூல ஆதாரங்கள்",
 ])
 
-# வலது பத்தி: AI Assistant & தனித்தனி / மொத்தத் திருத்தப் பரிந்துரைகள்
+# =========================================================
+# தாவல் 1: மொழித்திருத்தம் (நவீன Two-Column Writing Studio)
+# =========================================================
+with tab_text:
+    left_col, right_col = st.columns([1.45, 1], gap="large")
+
+    # இடது பத்தி: தமிழ் உரைப் பணிமேடை
+    with left_col:
+        st.markdown('<div class="studio-card">', unsafe_allow_html=True)
+        st.markdown('<div class="card-header">📄 தமிழ் உரைப் பணிமேடை (Tamil Writing Desk)</div>', unsafe_allow_html=True)
+
+        source = st.text_area(
+            "திருத்த வேண்டிய உரை",
+            height=220,
+            placeholder="தமிழில் தட்டச்சு செய்யவும் அல்லது குரல் தட்டச்சுப் பலகையிலிருந்து நகலெடுத்து ஒட்டவும்...",
+            key="source_input",
+            on_change=_clear_text_results,
+            label_visibility="collapsed",
+        )
+
+        # நிகழ்நேர எழுத்து & சொல் எண்ணிக்கை
+        _words = len(re.findall(r"[\u0B80-\u0BFFa-zA-Z0-9]+", source))
+        st.caption(f"📊 **{len(source)}** எழுத்துகள் • **{_words}** சொற்கள்")
+
+        c1, c2, c3 = st.columns(3)
+        basic_clicked = c1.button("எழுத்து / சொல் திருத்தம்", type="primary", use_container_width=True)
+        sandhi_clicked = c2.button("சந்திப்பிழை திருத்தம்", use_container_width=True)
+        official_clicked = c3.button("அலுவல் மொழிநடை", use_container_width=True)
+
+        c4, c5, c6 = st.columns([1.2, 1.2, 0.7])
+        ai_clicked = c4.button("✨ கலப்பின AI திருத்தம்", use_container_width=True)
+        audit_clicked = c5.button("🔍 முழுத் தமிழ் ஆய்வு", use_container_width=True)
+        if c6.button("🗑️ அழி", use_container_width=True):
+            _clear_text_results()
+            st.session_state["source_input"] = ""
+            st.rerun()
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # பொத்தான் செயல்பாடுகள்
+        if basic_clicked:
+            _clear_text_results()
+            if source.strip():
+                corrected, findings = correct_text(source)
+                if not findings:
+                    from inam.corrector import suggest_word_corrections
+                    for word in re.findall(r"[\u0B80-\u0BFF]+", corrected):
+                        if len(word) >= 4:
+                            for s in suggest_word_corrections(word, limit=2, score_cutoff=80):
+                                if s["word"] != word:
+                                    findings.append({
+                                        "category": "அகராதி பரிந்துரை",
+                                        "original": word,
+                                        "suggestion": s["word"],
+                                        "reason": f"நெருக்கமான சொல் (நம்பிக்கை: {s['score']}%) – பொருளைப் பார்த்து உறுதிப்படுத்தவும்.",
+                                    })
+                st.session_state["run_id"] += 1
+                st.session_state.update(
+                    source=source, corrected=corrected, findings=findings, official=None, style_notes=[]
+                )
+            else:
+                st.warning("முதலில் திருத்த வேண்டிய உரையை உள்ளிடவும்.")
+
+        if sandhi_clicked:
+            _clear_text_results()
+            if source.strip():
+                sandhi_fixed, sandhi_notes = check_sandhi(source)
+                sandhi_findings = [
+                    {
+                        "category": "சந்திப்பிழை திருத்தி",
+                        "original": "வல்லினம் மிகா இடம்",
+                        "suggestion": "வல்லினம் மிகுதல்",
+                        "reason": note,
+                    }
+                    for note in sandhi_notes
+                ]
+                st.session_state["run_id"] += 1
+                st.session_state.update(
+                    source=source, corrected=sandhi_fixed, findings=sandhi_findings, official=None, style_notes=[]
+                )
+            else:
+                st.warning("முதலில் உரையை உள்ளிடவும்.")
+
+        if official_clicked:
+            _clear_text_results()
+            if source.strip():
+                corrected, findings = correct_text(source)
+                corrected, _ = check_sandhi(corrected)
+                formal, notes = convert_to_official_style(corrected)
+                st.session_state["run_id"] += 1
+                st.session_state.update(
+                    source=source, corrected=corrected, findings=findings, official=formal, style_notes=notes
+                )
+            else:
+                st.warning("முதலில் மாற்ற வேண்டிய உரையை உள்ளிடவும்.")
+
+        if audit_clicked:
+            if source.strip():
+                audit_items = analyze_tamil_text(source)
+                if "corrected" not in st.session_state:
+                    rule_corrected, rule_findings = correct_text(source)
+                    st.session_state.update(
+                        source=source, corrected=rule_corrected, findings=rule_findings, official=None, style_notes=[]
+                    )
+                st.session_state["grammar_audit"] = audit_items
+                st.session_state["run_id"] += 1
+            else:
+                st.warning("முதலில் ஆய்வு செய்ய வேண்டிய தமிழ் உரையை உள்ளிடவும்.")
+
+        if ai_clicked:
+            _clear_text_results()
+            if not source.strip():
+                st.warning("முதலில் மேம்படுத்த வேண்டிய உரையை உள்ளிடவும்.")
+            else:
+                rule_corrected, rule_findings = correct_text(source)
+                rule_corrected, _ = check_sandhi(rule_corrected)
+
+                if not ai_is_configured():
+                    st.info("Gemini API Key இல்லை – உள்ளூர் விதிமுறைத் திருத்தம் மட்டும் வழங்கப்பட்டுள்ளது.")
+                    st.session_state["run_id"] += 1
+                    st.session_state.update(
+                        source=source, corrected=rule_corrected, findings=rule_findings, official=None, style_notes=[]
+                    )
+                else:
+                    try:
+                        with st.spinner("Gemini AI ஆழ்திருத்தம் நடைபெறுகிறது..."):
+                            improved, ai_suggestions = improve_with_ai_detailed(rule_corrected, rule_findings)
+                        seen_originals = {r.get("original") for r in rule_findings}
+                        combined_findings = rule_findings + [
+                            s for s in ai_suggestions if s.get("original") not in seen_originals
+                        ]
+                        if not combined_findings:
+                            combined_findings = [{
+                                "category": "Gemini AI ஆய்வு",
+                                "original": "உள்ளீட்டு உரை",
+                                "suggestion": "உரை செம்மைப்படுத்தப்பட்டது",
+                                "reason": "எழுத்து, மயங்கொலி, சந்தி மற்றும் அலுவல் மொழிநடை சரிபார்க்கப்பட்டது.",
+                            }]
+                        st.session_state["run_id"] += 1
+                        st.session_state.update(
+                            source=source, corrected=improved, findings=combined_findings, official=None, style_notes=[]
+                        )
+                    except Exception as exc:
+                        st.info(f"Gemini AI வழங்கி பிழை – உள்ளூர் திருத்தம்: {str(exc)[:140]}")
+                        st.session_state["run_id"] += 1
+                        st.session_state.update(
+                            source=source, corrected=rule_corrected, findings=rule_findings, official=None, style_notes=[]
+                        )
+
+        # திருத்தப்பட்ட உரைப் பலகை
+        if "corrected" in st.session_state:
+            rid = st.session_state["run_id"]
+            st.markdown('<div class="studio-card">', unsafe_allow_html=True)
+            st.markdown('<div class="card-header">✅ திருத்தப் பரிந்துரை (ஏற்கும் முன் மாற்றலாம்)</div>', unsafe_allow_html=True)
+            corrected_edit = st.text_area(
+                "பரிந்துரைக்கப்பட்ட திருத்தம்",
+                value=st.session_state["corrected"],
+                height=165,
+                key=f"corr_{rid}",
+                label_visibility="collapsed",
+            )
+            a_col, r_col = st.columns(2)
+            if a_col.button("✓ திருத்தத்தை ஏற்கவும்", type="primary", use_container_width=True, key=f"accept_{rid}"):
+                st.session_state["accepted_text"] = corrected_edit
+                st.session_state["accepted_run_id"] = rid
+                st.success("திருத்தத்தை ஏற்றுக்கொண்டீர்கள். இப்போது பதிவிறக்கம் செய்யலாம்.")
+            if r_col.button("✕ பரிந்துரையை நிராகரி", use_container_width=True, key=f"reject_{rid}"):
+                _clear_text_results()
+                st.rerun()
+
+            if st.session_state.get("accepted_run_id") == rid:
+                st.download_button(
+                    "⬇️ ஏற்றுக்கொண்ட உரையைப் பதிவிறக்கவும் – TXT",
+                    make_txt(st.session_state["accepted_text"]),
+                    "inam-corrected-tamil.txt",
+                    "text/plain; charset=utf-8",
+                    key=f"download_accepted_{rid}",
+                    use_container_width=True,
+                )
+
+            if st.session_state.get("official") is not None:
+                st.divider()
+                st.markdown('<div class="card-header">🏛️ அலுவல் மொழிநடை வரைவு</div>', unsafe_allow_html=True)
+                formal_edit = st.text_area(
+                    "அலுவல் மொழிநடை",
+                    value=st.session_state["official"],
+                    height=150,
+                    key=f"form_{rid}",
+                    label_visibility="collapsed",
+                )
+                st.download_button(
+                    "⬇️ அலுவல் மொழிநடை – TXT",
+                    make_txt(formal_edit),
+                    "inam-official-style.txt",
+                    "text/plain; charset=utf-8",
+                    use_container_width=True,
+                )
+                for note in st.session_state.get("style_notes", []):
+                    st.caption("• " + note)
+            st.markdown("</div>", unsafe_allow_html=True)
+
+    # வலது பத்தி: AI Assistant & தனித்தனி / மொத்தத் திருத்தப் பரிந்துரைகள்
     with right_col:
         st.markdown('<div class="studio-card">', unsafe_allow_html=True)
         st.markdown('<div class="card-header">✨ AI இலக்கண உதவியாளர் & பரிந்துரைகள்</div>', unsafe_allow_html=True)
@@ -625,7 +831,6 @@ tab_text, tab_docs, tab_typing, tab_lang_tools, tab_research, tab_guide, tab_sou
                             st.session_state["source_input"] = curr_text
                             st.session_state["source"] = curr_text
                             st.session_state["corrected"] = curr_text
-                        # ஏற்றுக்கொண்ட பரிந்துரையைப் பட்டியலிலிருந்து நீக்கு
                         if idx < len(findings_list):
                             st.session_state["findings"].pop(idx)
                         else:
@@ -642,6 +847,7 @@ tab_text, tab_docs, tab_typing, tab_lang_tools, tab_research, tab_guide, tab_sou
                         st.rerun()
 
         st.markdown("</div>", unsafe_allow_html=True)
+
 # =========================================================
 # தாவல் 2: அலுவல் ஆவணம்
 # =========================================================
@@ -875,7 +1081,7 @@ with tab_guide:
     st.markdown('<div class="studio-card">', unsafe_allow_html=True)
     st.subheader("பயன்பாட்டு வழிகாட்டி – இனம் 4.4")
     st.markdown("""
-- **மொழித்திருத்தம் (Writing Studio):** இடதுபுறம் தமிழ் உரையை உள்ளிட்டுத் திருத்த, வலதுபுறம் பிழைப் பரிந்துரைகள் அட்டைகளாகத் தோன்றும்.
+- **மொழித்திருத்தம் (Writing Studio):** இடதுபுறம் தமிழ் உரையை உள்ளிட்டுத் திருத்த, வலதுபுறம் பிழைப் பரிந்துரைகள் அட்டைகளாகத் தோன்றும். **✓ ஏற்று**, **✕ நிராகரி**, **✓ அனைத்தையும் ஏற்று** பொத்தான்கள் மூலம் உடனுக்குடன் உரையைத் திருத்தலாம்.
 - **அலுவல் ஆவணம்:** அரசுச் சுற்றறிக்கை (PDF), DOCX, TXT மாதிரி கோப்புகளிலிருந்து புதிய Word (.docx) ஆவணம் உருவாக்கலாம்.
 - **தட்டச்சு & குரல்:** நேரடிக் குரல் தட்டச்சு, குரல் செய்தி → Word (.docx) ஆவணம், குறியேற்ற மாற்றி, ஒருங்குறி எழுத்துருக்கள்.
 - **கோப்பு அளவு வரம்பு:** அதிகபட்சம் **10MB**.
