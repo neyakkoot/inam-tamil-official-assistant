@@ -138,3 +138,17 @@ class OptionalDeepLearningCorrector:
             return self.mt5_tokenizer.decode(output_ids[0], skip_special_tokens=True)
         except Exception:
             return None
+from inam.dl_engine import TamilFuzzySpellChecker
+
+# ஒருமுறை மட்டும் அகராதியை ஏற்றி வைத்துக்கொள்ளவும் (உதா: உங்கள்现有 dictionary set அல்லது .txt கோப்புகள்)
+fuzzy_checker = TamilFuzzySpellChecker(word_list=your_tamil_word_set)
+
+# உரை திருத்தும் போது:
+fuzzy_issues = fuzzy_checker.check_paragraph(text)
+for item in fuzzy_issues:
+    suggestions.append({
+        "type": "சொல் திருத்தம் (Fuzzy / N-gram)",
+        "wrong": item["word"],
+        "correct": item["suggestions"][0],
+        "alternatives": item["suggestions"],
+    })
