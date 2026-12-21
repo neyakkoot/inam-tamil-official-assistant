@@ -1,16 +1,17 @@
 """
-inam/corrector.py – பதிப்பு 4.1
+inam/corrector.py – பதிப்பு 4.2
 தமிழ் உரைத் திருத்தம்:
 - TamilSandhi 20 விதிகள் (12 வல்லினம் சேர்ப்பு + 8 நீக்குதல்)
 - Mayangoli mT5 சூழல் சார்ந்த திருத்தம் (optional)
+- inam/grammar_rules.py (எழுவாய்–பயனிலை இயைபு & காலப் பொருத்தம்) இணைப்பு
 - சொற்களஞ்சியம் + உருபனியல் + அலுவல் மொழிநடை
 - விரிவான மொழி ஆய்வு
 
-பிழை தீர்வு (4.1):
+பிழை தீர்வு (4.2):
 - None / non-str return பாதுகாப்பு (TypeError நீக்கம்)
 - ஒவ்வொரு படியிலும் isinstance(..., str) சரிபார்ப்பு
 - _apply_sandhi() None-ஐத் திருப்பினால் மூல உரையைப் பாதுகாக்கும்
-- re.sub-க்கு முன் result நிச்சயம் str என உறுதிப்படுத்தல்
+- check_agreement_and_tense() பாதுகாப்பான இணைப்பு (ImportError தடுப்பு)
 """
 
 from __future__ import annotations
@@ -18,6 +19,17 @@ from __future__ import annotations
 import re
 import unicodedata
 from functools import lru_cache
+
+
+# ===========================================================================
+# 0. எழுவாய்–பயனிலை & காலப் பொருத்த விதிகள் (inam/grammar_rules.py)
+# ===========================================================================
+try:
+    from inam.grammar_rules import check_agreement_and_tense
+    _GRAMMAR_RULES_AVAILABLE = True
+except Exception:
+    _GRAMMAR_RULES_AVAILABLE = False
+    check_agreement_and_tense = None
 
 
 # ===========================================================================
@@ -111,9 +123,9 @@ TAMIL_LEXICON_CORRECTIONS: dict[str, tuple[str, str]] = {
     "பேராசியர்": ("பேராசிரியர்", "சரியான எழுத்துக்கூட்டல்."),
     "எழுத": ("எழுது", "வினைமுற்று வடிவம் 'எழுது' (அல்லது 'எழுதவும்')."),
     "பிழைகள": ("பிழைகள்", "பன்மை விகுதி 'கள்' வரவேண்டும்."),
-    "கொண்டு": ("கொண்டு", "தேவையற்ற மேற்கோள் – 'ொ' ஒற்றைக் குறியீடு."),
-    "ொ": ("ொ", "ஒற்றைக் குறியீடு 'ொ'."),
-    "ோ": ("ோ", "ஒற்றைக் குறியீடு 'ோ'."),
+    "கொண்டு": ("கொண்டு", "தேவையற்ற மேற்கோள் – 'ொ' ஒற்றைக் குறியீடு."),
+    "ொ": ("ொ", "ஒற்றைக் குறியீடு 'ொ'."),
+    "ோ": ("ோ", "ஒற்றைக் குறியீடு 'ோ'."),
     "பண்ணு": ("செய்யவும்", "பேச்சுவழக்கு → அலுவல் நடை."),
     "பண்ணுங்க": ("செய்யவும்", "பேச்சுவழக்கு → அலுவல் நடை."),
     "சொல்லுங்க": ("தெரிவிக்கவும்", "பேச்சுவழக்கு → அலுவல் நடை."),
@@ -189,7 +201,6 @@ def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
     if _TAMILSANDHI_AVAILABLE and _tamilsandhi_check is not None:
         try:
             ts_result = _tamilsandhi_check(text)
-            # tamilsandhi பதிப்புகள் (str, list) அல்லது str திருப்பலாம்
             if isinstance(ts_result, tuple) and len(ts_result) >= 1:
                 corrected = ts_result[0]
             elif isinstance(ts_result, str):
@@ -206,7 +217,6 @@ def _apply_sandhi(text: str) -> tuple[str, list[dict]]:
                 })
                 return corrected, findings
             elif isinstance(corrected, str):
-                # மாற்றம் இல்லை → fallback-ஐயும் முயற்சிக்கலாம்
                 return corrected, findings
         except Exception:
             pass
@@ -381,7 +391,6 @@ def correct_text(text: str) -> tuple[str, list[dict]]:
     தீர்மானிக்கக்கூடிய உயர்-நம்பிக்கை விதிகளைப் பயன்படுத்து.
     ஒவ்வொரு படியிலும் result நிச்சயம் str என உறுதிப்படுத்தப்படுகிறது.
     """
-    # 0. Input safety
     if text is None:
         text = ""
     if not isinstance(text, str):
@@ -499,7 +508,16 @@ def analyze_tamil_text(text: str) -> list[dict]:
             "reason": "அடுத்தடுத்து ஒரே சொல் இருமுறை வந்துள்ளது. ஒன்றை நீக்கிப் பார்க்கவும்.",
         })
 
-    # 3. Conservative agreement warnings
+    # 3. Subject-Verb Agreement & Tense Consistency (inam/grammar_rules.py)
+    if _GRAMMAR_RULES_AVAILABLE and check_agreement_and_tense is not None:
+        try:
+            grammar_findings = check_agreement_and_tense(text)
+            if isinstance(grammar_findings, list):
+                findings.extend(grammar_findings)
+        except Exception:
+            pass
+
+    # 4. Conservative agreement warnings (Regex fallback / கூடுதல் சரிபார்ப்பு)
     agreement_patterns = [
         (r"அவர்\s+[^.!?\n]{0,45}?(?:வந்தான்|சென்றான்|செய்தான்|கூறினான்)",
          "அவர் … வந்தார் / சென்றார் / செய்தார் / கூறினார்",
@@ -517,7 +535,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
                 "reason": reason + " இது தானியங்கி திருத்தம் அல்ல; சூழலைப் பார்த்து உறுதிப்படுத்தவும்.",
             })
 
-    # 4. Repeated punctuation & spacing
+    # 5. Repeated punctuation & spacing
     for match in re.finditer(r"([,;:!?。])\1+", text):
         findings.append({
             "category": "நிறுத்தற்குறி",
@@ -534,7 +552,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
             "reason": "நிறுத்தற்குறிக்கு முன் உள்ள தேவையற்ற இடைவெளியை நீக்கலாம்.",
         })
 
-    # 5. Dictionary-based word suggestions
+    # 6. Dictionary-based word suggestions
     tamil_words = re.findall(r"[\u0B80-\u0BFF]+", text)
     try:
         from inam.tamil_tools import TAMIL_DICTIONARY
@@ -552,7 +570,7 @@ def analyze_tamil_text(text: str) -> list[dict]:
                     "reason": "இந்தச் சொல் அகராதியில் நேரடியாகக் கிடைக்கவில்லை. நெருக்கமான சொற்கள் மட்டும் பரிந்துரைக்கப்படுகின்றன.",
                 })
 
-    # 6. Deduplicate
+    # 7. Deduplicate
     unique: list[dict] = []
     seen = set()
     for item in findings:
