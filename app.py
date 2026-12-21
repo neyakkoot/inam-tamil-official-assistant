@@ -2,6 +2,7 @@
 app.py – இனம் தமிழ் அலுவல் உதவி (பதிப்பு 4.3)
 
 முக்கிய அம்சங்கள்:
+- assets/style.css தனி சி.எசு.எசு கோப்பு இணைப்பு
 - IndentationError சரிசெய்யப்பட்டது
 - import re சேர்க்கப்பட்டது
 - ai_clicked → API இல்லாமல் offline fallback, 8s விரைவு spinner
@@ -58,211 +59,21 @@ st.set_page_config(
 )
 
 MAX_UPLOAD_MB = 10
+_APP_DIR = Path(__file__).resolve().parent
+
 
 # =========================================================
-# CSS
+# CSS (assets/style.css கோப்பிலிருந்து ஏற்றுதல்)
 # =========================================================
-st.html("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@400;500;600;700&display=swap');
+def _load_custom_css(css_path: Path) -> None:
+    if css_path.is_file():
+        css_text = css_path.read_text(encoding="utf-8")
+        st.html(f"<style>\n{css_text}\n</style>")
+    else:
+        st.warning(f"CSS கோப்பு கிடைக்கவில்லை: {css_path}")
 
-:root {
-    --inam-green: #174b3a;
-    --inam-green-2: #21634c;
-    --inam-gold: #c59a45;
-    --inam-ink: #24332d;
-    --inam-muted: #68766f;
-    --inam-paper: #f6f8f5;
-    --inam-line: #dce6df;
-}
 
-/* Tamil glyph safety: avoid negative letter-spacing and clipped line boxes. */
-html, body, [class*="css"], button, input, textarea,
-[data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"] {
-    font-family: "Noto Sans Tamil", "Latha", "Marutham", sans-serif !important;
-    letter-spacing: normal !important;
-    font-kerning: normal;
-}
-body, .stApp {
-    color: var(--inam-ink);
-    line-height: 1.8;
-}
-.stApp {
-    background: linear-gradient(180deg, #f4f7f3 0%, #fbfcfa 42%, #f5f7f4 100%);
-}
-.block-container {
-    max-width: 1320px;
-    padding-top: 1.8rem;
-    padding-bottom: 3.2rem;
-}
-.block-container h1, .block-container h2, .block-container h3,
-.block-container h4 {
-    color: var(--inam-green);
-    letter-spacing: normal !important;
-    line-height: 1.7 !important;
-    padding-top: .08em;
-    padding-bottom: .08em;
-    overflow: visible;
-    font-weight: 700;
-}
-.block-container h1 { font-size: clamp(1.65rem, 2.4vw, 2.35rem); }
-.block-container h2 { font-size: clamp(1.35rem, 2vw, 1.8rem); }
-.block-container h3 { font-size: 1.2rem; }
-.block-container p, .block-container li,
-.block-container label, .block-container [data-testid="stMarkdownContainer"] {
-    line-height: 1.9 !important;
-}
-.block-container [data-testid="stCaptionContainer"] {
-    color: var(--inam-muted);
-    line-height: 1.75 !important;
-}
-/* Header stamp: preserve the complete image without cropping. */
-.stImage img, [data-testid="stImage"] img {
-    display: block;
-    width: auto;
-    max-width: 100%;
-    max-height: 150px;
-    height: auto;
-    object-fit: contain;
-    object-position: center;
-}
-
-/* Alerts and information panels */
-div[data-testid="stAlert"] {
-    border: 1px solid #d7e6dc;
-    border-left: 5px solid var(--inam-green-2);
-    border-radius: 15px;
-    background: #edf5ef;
-    box-shadow: 0 5px 18px rgba(23, 75, 58, .045);
-    padding: 1rem 1.15rem;
-}
-div[data-testid="stAlert"] p { line-height: 1.9 !important; }
-
-/* Tabs */
-div[data-testid="stTabs"] [data-baseweb="tab-list"] {
-    gap: 7px;
-    padding: 8px;
-    border: 1px solid var(--inam-line);
-    border-radius: 15px;
-    background: rgba(255,255,255,.92);
-    box-shadow: 0 5px 18px rgba(25, 55, 40, .045);
-    flex-wrap: wrap;
-    height: auto;
-    overflow: visible;
-}
-div[data-testid="stTabs"] button[role="tab"] {
-    min-height: 48px;
-    height: auto;
-    padding: 9px 16px;
-    border-radius: 10px;
-    color: #43564b;
-    font-weight: 600;
-    line-height: 1.65 !important;
-    white-space: normal;
-    overflow: visible;
-    transition: background .18s ease, color .18s ease, box-shadow .18s ease;
-}
-div[data-testid="stTabs"] button[role="tab"]:hover {
-    background: #edf4ef;
-    color: var(--inam-green);
-}
-div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
-    color: white;
-    background: var(--inam-green);
-    box-shadow: 0 3px 9px rgba(23,75,58,.18);
-}
-div[data-testid="stTabs"] [data-baseweb="tab-highlight"] { background: var(--inam-gold); }
-
-/* Buttons */
-.stButton > button, .stDownloadButton > button {
-    min-height: 46px;
-    height: auto;
-    padding: 9px 14px;
-    border-radius: 11px;
-    border: 1px solid #cbdacf;
-    font-weight: 600;
-    line-height: 1.65 !important;
-    white-space: normal;
-    transition: box-shadow .16s ease, background .16s ease;
-}
-.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {
-    color: #fff;
-    background: var(--inam-green);
-    border-color: var(--inam-green);
-}
-.stButton > button:hover, .stDownloadButton > button:hover {
-    border-color: var(--inam-green-2);
-    box-shadow: 0 5px 13px rgba(23,75,58,.12);
-}
-
-/* Inputs: larger line-height prevents Tamil vowel signs from being clipped. */
-input, textarea, [data-baseweb="select"] > div { border-radius: 10px !important; }
-div[data-testid="stTextInput"] input,
-div[data-testid="stTextArea"] textarea,
-div[data-testid="stNumberInput"] input {
-    border: 1px solid #cfdcd2;
-    background: #fff;
-    line-height: 1.9 !important;
-    padding-top: 10px;
-    padding-bottom: 10px;
-    letter-spacing: normal !important;
-}
-div[data-testid="stTextArea"] textarea {
-    min-height: 120px;
-    overflow-y: auto;
-    white-space: pre-wrap;
-}
-div[data-testid="stTextInput"] input:focus,
-div[data-testid="stTextArea"] textarea:focus {
-    border-color: var(--inam-green-2);
-    box-shadow: 0 0 0 2px rgba(33,99,76,.10);
-}
-
-/* Upload, expanders and bordered containers */
-div[data-testid="stFileUploader"] section {
-    border: 1.5px dashed #a9c1b0;
-    border-radius: 14px;
-    background: #fbfdfb;
-    padding: 16px;
-}
-div[data-testid="stFileUploader"] section:hover {
-    border-color: var(--inam-green-2);
-    background: #f2f8f3;
-}
-details, div[data-testid="stExpander"] {
-    border: 1px solid var(--inam-line) !important;
-    border-radius: 13px !important;
-    background: rgba(255,255,255,.92);
-    overflow: visible;
-}
-div[data-testid="stVerticalBlockBorderWrapper"] {
-    border-color: var(--inam-line) !important;
-    border-radius: 15px !important;
-    background: rgba(255,255,255,.82);
-}
-section[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #edf4ef 0%, #f7f9f6 100%);
-    border-right: 1px solid #dce7df;
-}
-section[data-testid="stSidebar"] h2,
-section[data-testid="stSidebar"] h3 { color: var(--inam-green); }
-section[data-testid="stSidebar"] div[data-testid="stAlert"] { border-radius: 11px; }
-div[data-testid="stDataFrame"], table { border-radius: 12px; overflow: hidden; }
-hr { border-color: #dce6df; margin: 1.5rem 0; }
-small, .stCaption { color: var(--inam-muted); }
-
-@media (max-width: 760px) {
-    .block-container { padding: 1rem .85rem 2rem; }
-    .block-container h1 { font-size: 1.55rem; line-height: 1.7 !important; }
-    div[data-testid="stTabs"] [data-baseweb="tab-list"] { gap: 4px; }
-    div[data-testid="stTabs"] button[role="tab"] {
-        padding: 8px 10px;
-        font-size: .88rem;
-        min-height: 44px;
-    }
-}
-</style>
-""")
+_load_custom_css(_APP_DIR / "assets" / "style.css")
 
 # =========================================================
 # Session state initialization
@@ -559,9 +370,6 @@ def _render_live_voice_typing_board():
 # =========================================================
 # இனம் முத்திரை
 # =========================================================
-_APP_DIR = Path(__file__).resolve().parent
-
-
 def _resolve_stamp_path() -> Path | None:
     configured = os.getenv("INAM_STAMP_PATH", "").strip()
     candidates = []
