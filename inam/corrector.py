@@ -696,7 +696,22 @@ _ALL_ENDINGS_SORTED: list[tuple[str, str]] = sorted(
     key=lambda x: len(x[0]),
     reverse=True,
 )
+from inam.dl_engine import (
+    clean_tamil_text,
+    check_subject_verb_agreement,
+    OptionalDeepLearningCorrector,
+)
 
+# உங்கள் correct_text() அல்லது analyze_text() செயலியின் உள்ளே:
+agreement_issues = check_subject_verb_agreement(text)
+for item in agreement_issues:
+    # findings / suggestions பட்டியலில் சேர்க்கவும்
+    suggestions.append({
+        "type": "இலக்கண இயைபு (Subject-Verb Agreement)",
+        "wrong": item["original"],
+        "correct": item["suggested"],
+        "reason": item["rule"]
+    })
 
 def _detect_tense_from_adverb(tokens: list[str]) -> str | None:
     for tense, words in TENSE_RELATED_WORDS.items():
