@@ -6,8 +6,9 @@ inam/grammar_rules.py
 """
 
 import re
+from typing import Dict, List, Optional
 
-TENSE_RELATED_WORDS = {
+TENSE_RELATED_WORDS: Dict[str, List[str]] = {
     "past": [
         "நேற்று", "நேற்றைய", "முந்தினம்", "முன்பு",
         "கடந்த", "முன்னர்", "ஏற்கனவே",
@@ -22,20 +23,20 @@ TENSE_RELATED_WORDS = {
     ],
 }
 
-TENSE_ENDING_WORDS = {
+TENSE_ENDING_WORDS: Dict[str, Dict[str, List[str]]] = {
     "past": {
-        "நான்": ["தேன்", "றேன்", "னேன்", "டேன்"],
-        "நாம்": ["தோம்", "றோம்", "னோம்", "டோம்"],
-        "நாங்கள்": ["தோம்", "றோம்", "னோம்", "டோம்"],
-        "நீ": ["தாய்", "றாய்", "னாய்", "டாய்"],
-        "நீங்கள்": ["தீர்கள்", "றீர்கள்", "னீர்கள்", "டீர்கள்"],
-        "அவன்": ["தான்", "றான்", "னான்", "டான்"],
-        "அவள்": ["தாள்", "றாள்", "னாள்", "டாள்"],
-        "அவர்": ["தார்", "றார்", "னார்", "டார்"],
-        "அவர்கள்": ["தார்கள்", "றார்கள்", "னார்கள்", "டனர்", "டார்கள்"],
-        "அது": ["தது", "றது", "யது", "டது"],
-        "அவை": ["தன", "றன", "டின", "டன"],
-        "அவைகள்": ["தன", "றன", "டின", "டன"],
+        "நான்": ["தேன்", "றேன்", "னேன்", "டேன்", "யேன்"],
+        "நாம்": ["தோம்", "றோம்", "னோம்", "டோம்", "யோம்"],
+        "நாங்கள்": ["தோம்", "றோம்", "னோம்", "டோம்", "யோம்"],
+        "நீ": ["தாய்", "றாய்", "னாய்", "டாய்", "யாய்"],
+        "நீங்கள்": ["தீர்கள்", "றீர்கள்", "னீர்கள்", "டீர்கள்", "யீர்கள்"],
+        "அவன்": ["தான்", "றான்", "னான்", "டான்", "யான்"],
+        "அவள்": ["தாள்", "றாள்", "னாள்", "டாள்", "யாள்"],
+        "அவர்": ["தார்", "றார்", "னார்", "டார்", "யார்"],
+        "அவர்கள்": ["தார்கள்", "றார்கள்", "னார்கள்", "டனர்", "டார்கள்", "யார்கள்"],
+        "அது": ["தது", "றது", "யது", "டது", "இற்று"],
+        "அவை": ["தன", "றன", "டின", "டன", "யின"],
+        "அவைகள்": ["தன", "றன", "டின", "டன", "யின"],
     },
     "present": {
         "நான்": ["கிறேன்", "கின்றேன்"],
@@ -61,44 +62,48 @@ TENSE_ENDING_WORDS = {
         "அவள்": ["பாள்", "வாள்"],
         "அவர்": ["பார்", "வார்"],
         "அவர்கள்": ["பார்கள்", "வார்கள்"],
-        "அது": ["கும்", "லும்"],
-        "அவை": ["கும்", "லும்"],
-        "அவைகள்": ["கும்", "லும்"],
+        "அது": ["கும்", "லும்", "வும்", "டும்", "றும்"],
+        "அவை": ["கும்", "லும்", "வும்", "டும்", "றும்"],
+        "அவைகள்": ["கும்", "லும்", "வும்", "டும்", "றும்"],
     },
 }
 
-TENSE_LABELS = {
+TENSE_LABELS: Dict[str, str] = {
     "past": "இறந்தகாலம்",
     "present": "நிகழ்காலம்",
     "future": "எதிர்காலம்",
 }
 
-def _detect_tense_from_adverb(tokens: list[str]) -> str | None:
+
+def _detect_tense_from_adverb(tokens: List[str]) -> Optional[str]:
     for tense, words in TENSE_RELATED_WORDS.items():
         if any(w in tokens for w in words):
             return tense
     return None
 
-def _detect_verb_tense(verb: str) -> str | None:
+
+def _detect_verb_tense(verb: str) -> Optional[str]:
     for tense, pronoun_map in TENSE_ENDING_WORDS.items():
         for endings in pronoun_map.values():
             if any(verb.endswith(end) for end in endings):
                 return tense
     return None
 
-def _find_subject_pronoun(tokens: list[str]) -> str | None:
+
+def _find_subject_pronoun(tokens: List[str]) -> Optional[str]:
     all_pronouns = list(TENSE_ENDING_WORDS["present"].keys())
     for tok in tokens:
         if tok in all_pronouns:
             return tok
     return None
 
-def check_agreement_and_tense(text: str) -> list[dict]:
+
+def check_agreement_and_tense(text: str) -> List[Dict[str, str]]:
     """
     வாக்கியங்களைப் பிரித்து எழுவாய்–பயனிலை இயைபு மற்றும்
     காலப் பொருத்தப் பிழைகளைப் பரிந்துரைகளாகத் திருப்பித் தரும்.
     """
-    findings = []
+    findings: List[Dict[str, str]] = []
     sentences = [s.strip() for s in re.split(r"[.!?।]+", text) if s.strip()]
 
     for sent in sentences:
@@ -126,6 +131,8 @@ def check_agreement_and_tense(text: str) -> list[dict]:
                     f"ஆனால் '{verb}' என்பது '{TENSE_LABELS[verb_tense]}' வடிவத்தில் உள்ளது."
                 ),
             })
+            # காலமே தவறாக இருக்கும் போது அதே சொல்லுக்கு இயைபுப் பிழை திரும்ப வராமல் தவிர்க்கிறோம்
+            continue
 
         # 2. எழுவாய் – பயனிலை இயைபுப் பிழை (Subject-Verb Agreement)
         if subject:
@@ -143,3 +150,9 @@ def check_agreement_and_tense(text: str) -> list[dict]:
                 })
 
     return findings
+
+
+if __name__ == "__main__":
+    sample = "நேற்று நான் பள்ளிக்கு செல்கிறேன். அவன் புத்தகம் வாசிக்கிறார்கள். நாளை நாங்கள் செல்வோம்."
+    for res in check_agreement_and_tense(sample):
+        print(res)
