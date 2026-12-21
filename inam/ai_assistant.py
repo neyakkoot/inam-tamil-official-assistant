@@ -1,12 +1,10 @@
 """
-inam/ai_assistant.py – பதிப்பு 4.3 (விரைவான இயக்கம்)
-அதிக நேரம் எடுப்பதற்கான காரணங்கள் நீக்கப்பட்டுள்ளன:
-- Timeout: 25s → 8s
-- ஒவ்வொரு மாதிரிக்கும் 1 முயற்சி மட்டும் (attempts=2 → 1)
+inam/ai_assistant.py – பதிப்பு 4.4 (நிலைத்தன்மை + விரைவான இயக்கம்)
+- Timeout: 8000ms (8s) → 60000ms (60s) (400 deadline is too short பிழை தீர்வு)
+- ஒவ்வொரு மாதிரிக்கும் 1 முயற்சி மட்டும்
 - thinking_budget=0 வெளிப்படையாக அமைக்கப்பட்டது
 - retrieve_mozhi_context() lru_cache
-- Fallback chain சுருக்கப்பட்டது: gemini-3.8-flash → gemini-flash-latest
-- preferred_models இல்லாமல் primary மட்டும் முயற்சி
+- Fallback chain: gemini-3.8-flash → gemini-flash-latest
 """
 
 from __future__ import annotations
@@ -38,8 +36,8 @@ _DEPRECATED_MODELS = {
     "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
 }
 
-# விரைவான timeout (milliseconds)
-_HTTP_TIMEOUT_MS = 8000  # 8 விநாடிகள்
+# பாதுகாப்பான timeout (milliseconds) – 8s பிழையைத் தவிர்க்க 60s அமைக்கப்பட்டுள்ளது
+_HTTP_TIMEOUT_MS = 60000  # 60 விநாடிகள்
 
 
 def _secret(name: str, default: str = "") -> str:
@@ -105,7 +103,6 @@ def retrieve_mozhi_context(query: str, max_chars: int = 4000) -> str:
     """
     MOZHI அறிவுத்தளத்திலிருந்து தொடர்புடைய பகுதிகள்.
     - lru_cache → KB ஒருமுறை மட்டும் படிக்கப்படும்
-    - Vector retrieval skip (LaBSE ஏற்றம் 5–15 விநாடிகள் எடுக்கும்)
     - Lexical retrieval மட்டும் – விரைவு
     """
     kb_path = os.getenv("MOZHI_KB_PATH", "").strip()
@@ -131,7 +128,7 @@ def retrieve_mozhi_context(query: str, max_chars: int = 4000) -> str:
 
 
 # ===========================================================================
-# Gemini client – விரைவான timeout
+# Gemini client – பாதுகாப்பான 60s timeout
 # ===========================================================================
 def _new_client():
     key = get_gemini_api_key()
@@ -186,7 +183,7 @@ def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str
     - ஒவ்வொரு மாதிரிக்கும் 1 முயற்சி மட்டும்
     - 404 → உடனடி அடுத்த மாதிரி
     - 429 → உடனடி நிறுத்தம்
-    - timeout 8s
+    - timeout 60s
     """
     primary_model = get_ai_model()
     if preferred_models:
@@ -194,7 +191,6 @@ def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str
     else:
         models_to_try = [primary_model, *FALLBACK_MODELS]
 
-    # Duplicate + deprecated வடிகட்டல்
     unique_models: list[str] = []
     for m in models_to_try:
         if not m:
@@ -214,7 +210,6 @@ def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str
 
     try:
         for model_name in unique_models:
-            # 1 முயற்சி மட்டும் – வேகத்திற்காக
             try:
                 kwargs = {"model": model_name, "contents": contents}
                 if config is not None:
@@ -228,13 +223,13 @@ def _call_gemini(contents, fast_mode: bool = True, preferred_models=None) -> str
                 err_str = str(exc)
 
                 if _is_model_not_found(err_str):
-                    continue  # அடுத்த மாதிரி
+                    continue
 
                 if _is_quota_error(err_str):
                     quota_hit = True
                     break
 
-                continue  # பிற பிழை → அடுத்த மாதிரி
+                continue
     finally:
         try:
             client.close()
@@ -388,7 +383,7 @@ def format_voice_to_document(
 
 
 # ===========================================================================
-# improve_with_ai / detailed – விரைவு
+# improve_with_ai / detailed
 # ===========================================================================
 def improve_with_ai(text: str) -> str:
     prompt = (
@@ -400,12 +395,6 @@ def improve_with_ai(text: str) -> str:
 
 
 def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple[str, list[dict]]:
-    """
-    விரைவான AI திருத்தம்:
-    - MOZHI context: lexical fallback மட்டும் (விரைவு)
-    - rule_findings: முதல் 10 மட்டும் (prompt சுருக்கம்)
-    - timeout 8s
-    """
     prompt = (
         "தமிழ் இலக்கணப் பிழைதிருத்தி. கீழுள்ள உரையில் உள்ள எழுத்து, மயங்கொலி (ண/ந/ன, ல/ள/ழ, ர/ற), "
         "சந்திப் பிழைகளைத் திருத்தி JSON மட்டும் தரவும்.\n"
@@ -414,7 +403,6 @@ def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple[str, list[
     )
     kb_context = retrieve_mozhi_context(text)
     if rule_findings:
-        # prompt சுருக்கம் – முதல் 10 குறிப்புகள் மட்டும்
         prompt += "\n\nவிதி இயந்திரம் கண்டறிந்த குறிப்புகள் (முதல் 10):\n" + json.dumps(rule_findings[:10], ensure_ascii=False)[:2000]
     if kb_context:
         prompt += "\n\nMOZHI அறிவுத்தளத் தொடர்புடைய பகுதிகள்:\n" + kb_context
@@ -439,7 +427,7 @@ def improve_with_ai_detailed(text: str, rule_findings: list) -> tuple[str, list[
 
 
 # ===========================================================================
-# transcribe_tamil_audio – விரைவு
+# transcribe_tamil_audio
 # ===========================================================================
 def transcribe_tamil_audio(
     audio_bytes: bytes, mime_type: str = "audio/wav", filename: str = ""
@@ -584,7 +572,7 @@ def _generate_from_text(sample_text: str, doc_type: str, details: dict) -> str:
         prompt = (
             _document_prompt(doc_type, details)
             + "\n\nபின்பற்ற வேண்டிய மாதிரி ஆவணத்தின் முழு உரை:\n"
-            + (sample_text or "")[:20000]  # 30000 → 20000 (விரைவு)
+            + (sample_text or "")[:20000]
         )
         try:
             return _call_gemini(prompt, fast_mode=True)
